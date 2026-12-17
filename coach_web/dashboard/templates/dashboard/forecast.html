@@ -3,40 +3,57 @@
 {% block page_title %}LSTM 销量智能预测{% endblock %}
 
 {% block content %}
-<div class="tabs">
-  <div class="tab on" data-t="整体">整体销量</div>
-  <div class="tab" data-t="包袋">包袋</div>
-  <div class="tab" data-t="香水">香水</div>
-  <div class="tab" data-t="其他配饰">其他配饰</div>
+<div class="tabs" role="tablist" aria-label="预测对象切换" id="targetTabs">
+  <button type="button" class="tab" role="tab" data-t="整体">整体销量</button>
+  <button type="button" class="tab" role="tab" data-t="包袋">包袋</button>
+  <button type="button" class="tab" role="tab" data-t="香水">香水</button>
+  <button type="button" class="tab" role="tab" data-t="其他配饰">其他配饰</button>
 </div>
 
 <div class="metric-row" id="metrics"></div>
 
 <div class="grid">
-  <div class="card">
-    <h3 id="chartTitle">整体销量：历史 24 个月（实线）与 LSTM 预测未来 6 个月（虚线）</h3>
-    <div id="forecastChart" class="chart tall"></div>
-  </div>
+  <section class="card">
+    <header class="card-hd"><h3 id="chartTitle">整体销量：历史 24 个月与 LSTM 预测未来 6 个月</h3></header>
+    <div id="forecastChart" class="chart tall is-loading" role="img" aria-label="历史销量与LSTM预测折线图"></div>
+    <footer class="card-ft" id="forecastNote"></footer>
+  </section>
+</div>
+
+<div class="grid">
+  <section class="card">
+    <header class="card-hd">
+      <h3>多序列同屏对比（小倍数）</h3>
+      <div class="card-tools"><span class="tag tag-gold">点击任意小图切换</span></div>
+    </header>
+    <div class="mini-grid" id="miniGrid"></div>
+    <footer class="card-ft">口径：四张迷你图共享同一时间轴与纵轴量纲；酒红实线=历史实际销量，蓝色虚线=LSTM 预测销量；当前选中对象高亮，其余对象弱化显示。</footer>
+  </section>
 </div>
 
 <div class="grid g-2">
-  <div class="card">
-    <h3>未来 6 个月预测明细</h3>
-    <table>
-      <tr><th>月份</th><th>预测销量(件)</th><th>环比</th><th>经营节点</th></tr>
-      <tbody id="predTable"></tbody>
-    </table>
-  </div>
-  <div class="card">
-    <h3>模型架构说明</h3>
-    <div class="model-note" style="border-style:solid; line-height:2.1">
+  <section class="card">
+    <header class="card-hd"><h3>未来 6 个月预测明细</h3></header>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>月份</th><th class="num">预测销量(件)</th><th class="num">置信下界</th><th class="num">置信上界</th><th class="num">环比</th><th>经营节点</th></tr>
+        </thead>
+        <tbody id="predTable"></tbody>
+      </table>
+    </div>
+    <footer class="card-ft">悬停行可在上方折线图中定位对应预测点；环比=相对上一月（首月相对最后一个月历史值）。</footer>
+  </section>
+  <section class="card">
+    <header class="card-hd"><h3>模型架构说明</h3></header>
+    <div class="model-note" style="border-style:solid; line-height:2.1; margin-bottom:0">
       <b>框架：</b>TensorFlow 2.21 + Keras 3 构建 Sequential 网络<br>
       <b>结构：</b>Input(6×1) → LSTM(64) → Dropout(0.2) → LSTM(32) → Dropout(0.2) → Dense(16) → Dense(1)<br>
       <b>训练：</b>6 个月滑动窗口单变量预测，4 条序列联合训练，Adam / MSE / 150 epochs + EarlyStopping<br>
       <b>验证：</b>Walk-forward，前 18 月训练 → 后 6 月回测，计算 MAE / MAPE / RMSE<br>
       <b>归一化：</b>MinMaxScaler，模型与参数已持久化为 <b>lstm_sales.keras</b> / scaler.json
     </div>
-  </div>
+  </section>
 </div>
 
 <div class="model-note">
@@ -48,91 +65,376 @@
 
 {% block scripts %}
 <script>
-  const seriesData = {{ series_data|safe }};
-  const metricData = {{ metric_data|safe }};
-  const NODES = {'10':'国庆/秋冬上新','11':'双11 大促','12':'双12/圣诞礼赠',
-                 '01':'年货节','02':'春节淡季','03':'38 节预热'};
+(function () {
+  'use strict';
+  var P = PALETTE;
+  var seriesData = {{ series_data|safe }};
+  var metricData = {{ metric_data|safe }};
+  var TARGETS = {{ targets_json|safe }};
+  var NODES = {{ nodes_json|safe }};
+  var INTERVAL_NOTE = {{ interval_note_json|safe }};
+  var PROMO = { '11': '双11', '06': '618', '02': '春节' };
+  var state = { target: '整体' };
+  var mainChart = null;
 
-  const chart = echarts.init(document.getElementById('forecastChart'));
+  function validTarget(t) { return TARGETS.indexOf(t) !== -1; }
 
-  function render(target) {
-    const d = seriesData[target];
-    document.getElementById('chartTitle').textContent =
-      `${target}销量：历史 24 个月（实线）与 LSTM 预测未来 6 个月（虚线）`;
+  function targetFromUrl() {
+    try {
+      var t = new URLSearchParams(location.search).get('target');
+      return validTarget(t) ? t : '整体';
+    } catch (e) { return '整体'; }
+  }
 
-    // 指标卡
-    const m = metricData.find(x => x.target === target);
-    document.getElementById('metrics').innerHTML = `
-      <div class="metric"><div class="m-label">MAE 平均绝对误差</div>
-        <div class="m-value">${m.mae.toLocaleString()}<small> 件</small></div></div>
-      <div class="metric"><div class="m-label">MAPE 平均绝对百分比误差</div>
-        <div class="m-value">${m.mape}<small> %</small></div></div>
-      <div class="metric"><div class="m-label">RMSE 均方根误差</div>
-        <div class="m-value">${m.rmse.toLocaleString()}<small> 件</small></div></div>
-      <div class="metric"><div class="m-label">训练样本数 / 轮次</div>
-        <div class="m-value">${m.samples}<small> 样本 · ${m.epochs} 轮</small></div></div>`;
+  function updateUrl(target, push) {
+    try {
+      var url = new URL(location.href);
+      if (target === '整体') url.searchParams.delete('target');
+      else url.searchParams.set('target', target);
+      var next = url.pathname + (url.searchParams.toString() ? '?' + url.searchParams.toString() : '') + url.hash;
+      if (push) history.pushState({ target: target }, '', next);
+      else history.replaceState({ target: target }, '', next);
+    } catch (e) { /* 忽略 */ }
+  }
 
-    // 预测线从最后一个历史点起步，保证视觉连续
-    const allMonths = d.hist_months.concat(d.pred_months);
-    const histLine = d.hist_sales.concat(new Array(d.pred_months.length).fill(null));
-    const predLine = new Array(d.hist_months.length - 1).fill(null)
-      .concat([d.hist_sales[d.hist_sales.length - 1]]).concat(d.pred_sales);
+  /* ---------- 指标卡 ---------- */
+  function statusTag(mape) {
+    if (mape <= 15) return '<span class="m-status good">优</span>';
+    if (mape <= 25) return '<span class="m-status ok">良</span>';
+    return '<span class="m-status warn">待优化</span>';
+  }
 
-    chart.setOption({
-      tooltip: { trigger: 'axis' },
-      legend: { data: ['历史实际销量', 'LSTM 预测销量'], top: 0 },
-      grid: { left: 65, right: 30, top: 45, bottom: 55 },
-      xAxis: { type: 'category', data: allMonths, axisLabel: { rotate: 35, fontSize: 11 } },
-      yAxis: { type: 'value', name: '月销量(件)',
-        axisLabel: { formatter: v => v >= 10000 ? v/10000 + '万' : v } },
-      series: [
-        {
-          name: '历史实际销量', type: 'line', data: histLine,
-          smooth: true, symbol: 'circle', symbolSize: 6,
-          lineStyle: { width: 3, color: '#7a1f2b' }, itemStyle: { color: '#7a1f2b' },
-          areaStyle: { color: new echarts.graphic.LinearGradient(0,0,0,1,
-            [{offset:0,color:'rgba(122,31,43,.22)'},{offset:1,color:'rgba(122,31,43,.01)'}]) },
-          markArea: {
-            itemStyle: { color: 'rgba(197,168,128,.12)' },
-            data: [[{ name: '预测区间', xAxis: d.hist_months[d.hist_months.length-1] },
-                    { xAxis: d.pred_months[d.pred_months.length-1] }]]
-          }
-        },
-        {
-          name: 'LSTM 预测销量', type: 'line', data: predLine,
-          smooth: true, symbol: 'diamond', symbolSize: 9,
-          lineStyle: { width: 3, color: '#3b6fb6', type: 'dashed' },
-          itemStyle: { color: '#3b6fb6' },
-          label: { show: true, position: 'top', fontSize: 10,
-            formatter: p => p.value >= 10000 ? (p.value/10000).toFixed(1)+'万' : p.value }
-        }
-      ]
-    }, true);
-
-    // 明细表
-    let prev = d.hist_sales[d.hist_sales.length - 1];
-    const tb = document.getElementById('predTable');
-    tb.innerHTML = '';
-    d.pred_months.forEach((mo, i) => {
-      const v = d.pred_sales[i];
-      const chg = ((v - prev) / prev * 100);
-      const color = chg >= 0 ? '#2f9e6e' : '#c0392b';
-      const tag = chg >= 0 ? '+' : '';
-      tb.innerHTML += `<tr><td>${mo}</td><td><b>${v.toLocaleString()}</b></td>
-        <td style="color:${color}">${tag}${chg.toFixed(1)}%</td>
-        <td>${NODES[mo.slice(5)] || '—'}</td></tr>`;
-      prev = v;
+  function renderMetrics(d, m) {
+    var el = document.getElementById('metrics');
+    var residuals = [];
+    if (Array.isArray(d.backtest)) {
+      residuals = d.backtest.map(function (r) { return Math.abs((r.actual || 0) - (r.pred || 0)); });
+    } else if (d.backtest && Array.isArray(d.backtest.errors)) {
+      residuals = d.backtest.errors.slice();
+    }
+    var hasBacktest = residuals.length > 1;
+    var spark = hasBacktest
+      ? '<span class="m-spark">' + Chart.svgSpark(residuals, { color: P.wine, width: 74, height: 26, area: false, label: '逐月回测误差' }) + '</span>'
+      : '';
+    var backtestNote = hasBacktest
+      ? '<span>回测逐月绝对误差</span>' + spark
+      : '<span>回测残差逐月明细未落库</span>';
+    el.innerHTML =
+      '<div class="metric">' +
+        '<div class="m-label">MAE 平均绝对误差</div>' +
+        '<div class="m-value"><span data-count="' + m.mae + '" data-decimals="1">0</span><small> 件</small></div>' +
+        '<div class="m-note">' + backtestNote + '</div>' +
+      '</div>' +
+      '<div class="metric">' +
+        '<div class="m-label">MAPE 平均绝对百分比误差</div>' +
+        '<div class="m-value"><span data-count="' + m.mape + '" data-decimals="2">0</span><small> %</small></div>' +
+        '<div class="m-note"><span>回测误差率 · 阈值 ≤15% 优 / ≤25% 良</span>' + statusTag(m.mape) + '</div>' +
+      '</div>' +
+      '<div class="metric">' +
+        '<div class="m-label">RMSE 均方根误差</div>' +
+        '<div class="m-value"><span data-count="' + m.rmse + '" data-decimals="1">0</span><small> 件</small></div>' +
+        '<div class="m-note"><span>对极端误差更敏感</span></div>' +
+      '</div>' +
+      '<div class="metric">' +
+        '<div class="m-label">训练样本数 / 轮次</div>' +
+        '<div class="m-value"><span data-count="' + m.samples + '" data-decimals="0">0</span><small> 样本 · ' + m.epochs + ' 轮</small></div>' +
+        '<div class="m-note"><span>6 个月滑动窗口 · 4 序列联合训练</span></div>' +
+      '</div>';
+    Array.prototype.forEach.call(el.querySelectorAll('[data-count]'), function (node) {
+      Chart.countUp(node, Number(node.getAttribute('data-count')), {
+        decimals: Number(node.getAttribute('data-decimals') || 0)
+      });
     });
   }
 
-  render('整体');
-  document.querySelectorAll('.tab').forEach(el => {
-    el.onclick = () => {
-      document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'));
-      el.classList.add('on');
-      render(el.dataset.t);
+  /* ---------- 主预测图 ---------- */
+  function buildForecastOption(d) {
+    var nH = d.hist_months.length;
+    var nP = d.pred_months.length;
+    var allMonths = d.hist_months.concat(d.pred_months);
+    var histLine = d.hist_sales.concat(d.pred_months.map(function () { return null; }));
+    var predLine = [];
+    var i;
+    for (i = 0; i < nH - 1; i++) predLine.push(null);
+    predLine.push(d.hist_sales[nH - 1]);
+    d.pred_sales.forEach(function (v) { predLine.push(v); });
+
+    var lowLine = [], bandLine = [];
+    for (i = 0; i < nH - 1; i++) { lowLine.push(null); bandLine.push(null); }
+    lowLine.push(d.hist_sales[nH - 1]);
+    bandLine.push(0);
+    d.pred_lower.forEach(function (v) { lowLine.push(v); });
+    d.pred_upper.forEach(function (u, k) { bandLine.push(u - d.pred_lower[k]); });
+
+    var promoData = [];
+    d.hist_months.forEach(function (mo, idx) {
+      var mm = mo.slice(5);
+      if (PROMO[mm]) promoData.push({ name: PROMO[mm], coord: [mo, d.hist_sales[idx]], value: PROMO[mm] });
+    });
+
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'line', lineStyle: { color: P.gold, type: 'dashed' } },
+        formatter: function (params) {
+          if (!params || !params.length) return '';
+          var idx = params[0].dataIndex;
+          var mo = params[0].axisValue;
+          var html = '<b>' + Chart.escapeHtml(mo) + '</b>';
+          var node = NODES[mo.slice(5)];
+          if (idx < nH) {
+            var hv = d.hist_sales[idx];
+            html += '<br/><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + P.wine + ';margin-right:6px"></span>' +
+              '历史实际销量：' + Chart.fmtNum(hv) + ' 件';
+            if (idx > 0) {
+              var prev = d.hist_sales[idx - 1];
+              var chg = prev ? (hv - prev) / prev * 100 : 0;
+              html += '<br/>环比：' + (chg >= 0 ? '+' : '') + chg.toFixed(1) + '%';
+            }
+          } else {
+            var k = idx - nH;
+            html += '<br/><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + P.blue + ';margin-right:6px"></span>' +
+              'LSTM 预测销量：' + Chart.fmtNum(d.pred_sales[k]) + ' 件';
+            html += '<br/>置信区间：' + Chart.fmtNum(d.pred_lower[k]) + ' – ' + Chart.fmtNum(d.pred_upper[k]) + ' 件';
+            var prevV = k === 0 ? d.hist_sales[nH - 1] : d.pred_sales[k - 1];
+            var chgP = prevV ? (d.pred_sales[k] - prevV) / prevV * 100 : 0;
+            html += '<br/>环比：' + (chgP >= 0 ? '+' : '') + chgP.toFixed(1) + '%';
+          }
+          if (node) html += '<br/>经营节点：' + Chart.escapeHtml(node);
+          return html;
+        }
+      },
+      legend: { data: ['历史实际销量', 'LSTM 预测销量'] },
+      grid: { left: 12, right: 20, top: 58, bottom: 16 },
+      xAxis: Chart.categoryAxis(allMonths, {
+        boundaryGap: false,
+        axisLabel: { rotate: 35, fontSize: 10, hideOverlap: true }
+      }),
+      yAxis: Chart.valueAxis({
+        name: '月销量(件)',
+        axisLabel: { formatter: function (v) { return Chart.fmtWan(v); } }
+      }),
+      series: [
+        {
+          name: '历史实际销量', type: 'line', data: histLine, smooth: true,
+          symbol: 'circle', symbolSize: 6,
+          lineStyle: { width: 3, color: P.wine }, itemStyle: { color: P.wine },
+          areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: Chart.hexA(P.wine, 0.20) },
+              { offset: 1, color: Chart.hexA(P.wine, 0.01) }
+            ])
+          },
+          markPoint: {
+            symbol: 'circle', symbolSize: 7, silent: true,
+            itemStyle: { color: P.gold, borderColor: P.white, borderWidth: 1.5 },
+            label: { show: true, position: 'top', color: P.goldDark, fontSize: 10, formatter: function (p) { return p.name; } },
+            data: promoData
+          },
+          markArea: {
+            silent: true,
+            itemStyle: { color: 'rgba(197,168,128,.10)' },
+            label: { show: true, position: 'insideTop', color: P.goldDark, fontSize: 11, formatter: '预测区间' },
+            data: [[{ xAxis: d.hist_months[nH - 1] }, { xAxis: d.pred_months[nP - 1] }]]
+          },
+          emphasis: { focus: 'series' }
+        },
+        {
+          name: 'LSTM 预测销量', type: 'line', data: predLine, smooth: true,
+          symbol: 'diamond', symbolSize: 9,
+          lineStyle: { width: 3, color: P.blue, type: 'dashed' },
+          itemStyle: { color: P.blue },
+          label: {
+            show: true, position: 'top', fontSize: 10, color: P.blue,
+            formatter: function (p) { return (p.dataIndex >= nH && p.value != null) ? Chart.fmtWan(p.value) : ''; }
+          },
+          emphasis: { focus: 'series' }
+        },
+        {
+          name: '置信下界', type: 'line', stack: 'ci', data: lowLine,
+          symbol: 'none', silent: true,
+          lineStyle: { opacity: 0 }, areaStyle: { opacity: 0 },
+          emphasis: { disabled: true }
+        },
+        {
+          name: '置信区间', type: 'line', stack: 'ci', data: bandLine,
+          symbol: 'none', silent: true,
+          lineStyle: { opacity: 0 },
+          areaStyle: { color: Chart.hexA(P.blue, 0.16) },
+          emphasis: { disabled: true }
+        }
+      ]
     };
+  }
+
+  /* ---------- 小倍数 ---------- */
+  function renderMinis() {
+    var grid = document.getElementById('miniGrid');
+    Array.prototype.forEach.call(grid.querySelectorAll('.mini-chart'), function (el) {
+      var old = echarts.getInstanceByDom(el);
+      if (old) {
+        Chart.registry.delete(old);
+        if (!old.isDisposed()) old.dispose();
+      }
+    });
+    var globalMax = 0;
+    TARGETS.forEach(function (t) {
+      var dd = seriesData[t];
+      dd.hist_sales.concat(dd.pred_upper || []).forEach(function (v) { if (v > globalMax) globalMax = v; });
+    });
+    globalMax = globalMax * 1.05 || 1;
+
+    grid.innerHTML = TARGETS.map(function (t, i) {
+      var d = seriesData[t];
+      var lastPred = d.pred_sales[d.pred_sales.length - 1];
+      var on = t === state.target;
+      return '<button type="button" class="mini-card' + (on ? ' on' : '') + '" data-t="' + Chart.escapeHtml(t) + '" aria-pressed="' + on + '">' +
+        '<div class="mini-hd"><span>' + Chart.escapeHtml(t) + '</span><em>末月预测 ' + Chart.fmtNum(lastPred) + ' 件</em></div>' +
+        '<div class="mini-chart is-loading" id="mini-' + i + '"></div></button>';
+    }).join('');
+
+    TARGETS.forEach(function (t, i) {
+      var d = seriesData[t];
+      var nH = d.hist_months.length;
+      var allMonths = d.hist_months.concat(d.pred_months);
+      var histLine = d.hist_sales.concat(d.pred_months.map(function () { return null; }));
+      var predLine = [];
+      for (var k = 0; k < nH - 1; k++) predLine.push(null);
+      predLine.push(d.hist_sales[nH - 1]);
+      d.pred_sales.forEach(function (v) { predLine.push(v); });
+      var on = t === state.target;
+      var option = {
+        animationDuration: 600,
+        legend: { show: false },
+        tooltip: {
+          trigger: 'axis',
+          formatter: function (params) {
+            var html = '<b>' + Chart.escapeHtml(params[0].axisValue) + '</b>';
+            params.forEach(function (p) {
+              if (p.value == null) return;
+              html += '<br/>' + p.seriesName + '：' + Chart.fmtNum(p.value) + ' 件';
+            });
+            return html;
+          }
+        },
+        grid: { left: 4, right: 6, top: 8, bottom: 4 },
+        xAxis: { type: 'category', data: allMonths, show: false, boundaryGap: false },
+        yAxis: { type: 'value', show: false, min: 0, max: globalMax },
+        series: [
+          {
+            name: '历史实际销量', type: 'line', data: histLine, smooth: true, symbol: 'none',
+            lineStyle: { width: 1.6, color: on ? P.wine : P.grayLine },
+            itemStyle: { color: on ? P.wine : P.grayLine }
+          },
+          {
+            name: 'LSTM 预测销量', type: 'line', data: predLine, smooth: true, symbol: 'none',
+            lineStyle: { width: 1.6, color: on ? P.blue : P.grayBlue, type: 'dashed' },
+            itemStyle: { color: on ? P.blue : P.grayBlue }
+          }
+        ]
+      };
+      Chart.init('mini-' + i, option, { emptyText: '暂无数据' });
+    });
+
+    grid.querySelectorAll('.mini-card').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        switchTarget(btn.getAttribute('data-t'), true);
+      });
+    });
+  }
+
+  /* ---------- 预测明细表 ---------- */
+  function renderPredTable(d, nH) {
+    var tb = document.getElementById('predTable');
+    var prev = d.hist_sales[nH - 1];
+    tb.innerHTML = d.pred_months.map(function (mo, i) {
+      var v = d.pred_sales[i];
+      var chg = prev ? (v - prev) / prev * 100 : 0;
+      var up = chg >= 0;
+      var node = NODES[mo.slice(5)];
+      prev = v;
+      return '<tr data-i="' + i + '">' +
+        '<td>' + mo + '</td>' +
+        '<td class="num"><b>' + Chart.fmtNum(v) + '</b></td>' +
+        '<td class="num">' + Chart.fmtNum(d.pred_lower[i]) + '</td>' +
+        '<td class="num">' + Chart.fmtNum(d.pred_upper[i]) + '</td>' +
+        '<td class="num ' + (up ? 'up' : 'down') + '">' + (up ? '▲' : '▼') + ' ' + (up ? '+' : '') + chg.toFixed(1) + '%</td>' +
+        '<td>' + (node ? '<span class="tag tag-gold">' + node + '</span>' : '—') + '</td></tr>';
+    }).join('');
+    Array.prototype.forEach.call(tb.querySelectorAll('tr'), function (tr) {
+      var i = Number(tr.getAttribute('data-i'));
+      tr.addEventListener('mouseenter', function () {
+        if (mainChart) mainChart.dispatchAction({ type: 'showTip', seriesIndex: 1, dataIndex: nH + i });
+      });
+      tr.addEventListener('mouseleave', function () {
+        if (mainChart) mainChart.dispatchAction({ type: 'hideTip' });
+      });
+    });
+  }
+
+  /* ---------- 渲染入口 ---------- */
+  function render() {
+    var target = state.target;
+    var d = seriesData[target];
+    var m = metricData.filter(function (x) { return x.target === target; })[0];
+    var nH = d.hist_months.length;
+
+    document.querySelectorAll('#targetTabs .tab').forEach(function (tab) {
+      var on = tab.getAttribute('data-t') === target;
+      tab.classList.toggle('on', on);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      tab.setAttribute('tabindex', on ? '0' : '-1');
+    });
+    document.getElementById('chartTitle').textContent =
+      target + '销量：历史 ' + nH + ' 个月（实线）与 LSTM 预测未来 ' + d.pred_months.length + ' 个月（虚线）';
+    document.getElementById('forecastNote').innerHTML =
+      '<b>口径：</b>' + Chart.escapeHtml(INTERVAL_NOTE) + ' 金色圆点标记历史段大促 / 节点（双11 / 618 / 春节）。';
+
+    if (m) renderMetrics(d, m);
+    var inst = Chart.init('forecastChart', buildForecastOption(d), { emptyText: '暂无预测数据' });
+    mainChart = inst;
+    var el = document.getElementById('forecastChart');
+    el.classList.remove('is-refreshing');
+    void el.offsetWidth;
+    el.classList.add('is-refreshing');
+    renderMinis();
+    renderPredTable(d, nH);
+  }
+
+  function switchTarget(target, push) {
+    if (!validTarget(target)) target = '整体';
+    state.target = target;
+    updateUrl(target, push);
+    render();
+  }
+
+  Chart.ready(function () {
+    Chart.animateIn();
+    state.target = targetFromUrl();
+    updateUrl(state.target, false);
+
+    document.querySelectorAll('#targetTabs .tab').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        switchTarget(tab.getAttribute('data-t'), true);
+      });
+      tab.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        var idx = TARGETS.indexOf(state.target);
+        var next = TARGETS[(idx + (e.key === 'ArrowRight' ? 1 : TARGETS.length - 1)) % TARGETS.length];
+        switchTarget(next, true);
+        var nextTab = document.querySelector('#targetTabs .tab[data-t="' + next + '"]');
+        if (nextTab) nextTab.focus();
+      });
+    });
+
+    window.addEventListener('popstate', function () {
+      state.target = targetFromUrl();
+      render();
+    });
+
+    render();
   });
-  window.addEventListener('resize', () => chart.resize());
+})();
 </script>
 {% endblock %}

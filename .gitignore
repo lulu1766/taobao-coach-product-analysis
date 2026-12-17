@@ -11,6 +11,7 @@ env/
 # Django
 *.sqlite3
 db.sqlite3
+.db_ready
 
 # 系统文件
 .DS_Store

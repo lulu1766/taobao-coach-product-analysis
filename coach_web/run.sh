@@ -18,10 +18,12 @@ else
     source venv/bin/activate
 fi
 
-if [ ! -f db.sqlite3 ]; then
-    echo "[3/3] 初始化数据库并导入数据（352 条商品 + LSTM 预测结果）..."
-    python manage.py migrate --noinput
+echo "[3/3] 检查数据库 ..."
+python manage.py migrate --noinput
+if [ ! -f .db_ready ]; then
+    echo "      首次运行，导入数据（352 条商品 + LSTM 预测结果）..."
     python manage.py loaddata coach_data
+    touch .db_ready
 fi
 
 echo ""

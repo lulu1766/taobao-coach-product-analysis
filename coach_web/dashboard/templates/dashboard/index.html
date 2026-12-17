@@ -3,108 +3,431 @@
 {% block page_title %}数据总览{% endblock %}
 
 {% block content %}
+<div id="pageEmpty" class="empty-state" hidden>
+  <span class="empty-ico">∅</span>
+  <h4>暂无符合当前筛选条件的商品数据</h4>
+  <p>试试放宽品类 / 渠道 / 价格带条件</p>
+  <button class="btn-reset" id="emptyReset" type="button">重置筛选</button>
+</div>
+
 <!-- KPI -->
 <div class="kpi-row">
-  <div class="kpi k-gold">
-    <div class="label">样本商品总数</div>
-    <div class="value">352<span class="unit">款</span></div>
-    <div class="sub">覆盖包袋 / 香水 / 配饰等 10 大品类</div>
+  <div class="kpi k-gold" title="口径：当前筛选条件下商品款数；动销率=销量&gt;0 的款数 / 总款数">
+    <div class="kpi-main">
+      <div class="label">样本商品总数</div>
+      <div class="value"><span id="kpiTotal">{{ kpi.total_cnt }}</span><span class="unit">款</span></div>
+      <div class="sub" id="kpiTotalSub">覆盖 <b>{{ kpi.cat_cnt }}</b> 大品类 · <b>{{ kpi.ch_cnt }}</b> 个渠道</div>
+    </div>
+    <div class="kpi-side">
+      <div class="ring" id="kpiActiveRing" style="--p: {{ kpi.active_rate }}"><span id="kpiActiveTxt">{{ kpi.active_rate }}%</span></div>
+      <div class="ring-label">动销率</div>
+    </div>
   </div>
-  <div class="kpi">
-    <div class="label">累计销量</div>
-    <div class="value">14.5<span class="unit">万件</span></div>
-    <div class="sub">单品平均销量 <b>413</b> 件</div>
+  <div class="kpi" title="口径：当前筛选条件下商品销量合计；右侧迷你线为整体近 12 个月月度销量走势">
+    <div class="kpi-main">
+      <div class="label">累计销量</div>
+      <div class="value"><span id="kpiSales">{{ kpi.sales_wan }}</span><span class="unit">万件</span></div>
+      <div class="sub" id="kpiSalesSub">单品平均销量 <b>{{ kpi.avg_sales }}</b> 件</div>
+    </div>
+    <div class="kpi-side spark-side">
+      <div id="kpiSpark" class="sparkline"></div>
+      <div class="spark-label">近 12 月整体走势</div>
+    </div>
   </div>
-  <div class="kpi k-blue">
-    <div class="label">价格中位数</div>
-    <div class="value">1,209<span class="unit">元</span></div>
-    <div class="sub">50% 商品集中在 700–1700 元</div>
+  <div class="kpi k-blue" title="口径：当前筛选条件下商品售价中位数及四分位区间（25%–75% 分位）">
+    <div class="kpi-main">
+      <div class="label">价格中位数</div>
+      <div class="value"><span id="kpiPrice">{{ kpi.median_price }}</span><span class="unit">元</span></div>
+      <div class="sub" id="kpiPriceSub">50% 商品集中在 <b>{{ kpi.p25 }}–{{ kpi.p75 }}</b> 元</div>
+      <div class="range-bar" aria-hidden="true">
+        <span class="range-fill" id="kpiRangeFill"></span>
+        <span class="range-marker" id="kpiRangeMarker"></span>
+      </div>
+    </div>
   </div>
-  <div class="kpi k-green">
-    <div class="label">TOP10 爆款销量集中度</div>
-    <div class="value">73.5<span class="unit">%</span></div>
-    <div class="sub">10.7 万件 / 零动销率 43.2%</div>
+  <div class="kpi k-green" title="口径：销量前 10 商品销量合计 / 当前筛选总销量；零动销率=销量为 0 的款数占比">
+    <div class="kpi-main">
+      <div class="label">TOP10 爆款销量集中度</div>
+      <div class="value"><span id="kpiTop10">{{ kpi.top10_pct }}</span><span class="unit">%</span></div>
+      <div class="sub" id="kpiTop10Sub">10 款贡献 <b>{{ kpi.top10_sales }}</b> 件 · 零动销率 <b>{{ kpi.zero_pct }}%</b></div>
+    </div>
+    <div class="kpi-side">
+      <div class="ring" id="kpiTop10Ring" style="--p: {{ kpi.top10_pct }}"><span id="kpiTop10Txt">{{ kpi.top10_pct }}%</span></div>
+      <div class="ring-label">TOP10 占比</div>
+    </div>
   </div>
 </div>
 
 <!-- TOP10 柱线组合图 -->
 <div class="grid">
-  <div class="card">
-    <h3>TOP10 爆款商品：销量与定价双轴分析</h3>
-    <div id="top10" class="chart tall"></div>
-  </div>
+  <section class="card">
+    <header class="card-hd"><h3>TOP10 爆款商品：销量与定价双轴分析</h3></header>
+    <div id="top10" class="chart tall is-loading" role="img" aria-label="TOP10 爆款商品销量与售价双轴图"></div>
+    <footer class="card-ft">口径：按当前筛选结果取销量前 10；柱=销量（件），线=售价（元）；悬停查看完整商品名。</footer>
+  </section>
 </div>
 
 <div class="grid g-21">
-  <div class="card">
-    <h3>品类销量结构</h3>
-    <div id="pie" class="chart"></div>
-  </div>
-  <div class="card">
-    <h3>渠道销量漏斗</h3>
-    <div id="funnel" class="chart"></div>
-  </div>
+  <section class="card">
+    <header class="card-hd">
+      <h3>品类 × 渠道 销量热力图</h3>
+      <div class="card-tools"><span class="tag tag-gold">点击格子联动筛选</span></div>
+    </header>
+    <div id="catHeat" class="chart mid is-loading" role="img" aria-label="品类与渠道销量热力图"></div>
+    <footer class="card-ft">口径：格子颜色与数值=销量（件），受价格带筛选影响；点击格子按「品类 + 渠道」联动筛选，再次点击取消。</footer>
+  </section>
+  <section class="card">
+    <header class="card-hd"><h3>品类销量结构</h3></header>
+    <div id="pie" class="chart mid is-loading" role="img" aria-label="品类销量结构环形图"></div>
+    <footer class="card-ft">口径：环形=各品类销量占比；点击扇区联动筛选该品类。</footer>
+  </section>
+</div>
+
+<div class="grid g-2">
+  <section class="card">
+    <header class="card-hd"><h3>渠道销量漏斗</h3></header>
+    <div id="funnel" class="chart is-loading" role="img" aria-label="渠道销量漏斗图"></div>
+    <footer class="card-ft">口径：按渠道汇总销量降序；点击漏斗层联动筛选该渠道。</footer>
+  </section>
+  <section class="card">
+    <header class="card-hd"><h3>渠道速览</h3></header>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>渠道</th><th class="num">款数</th><th class="num">销量(件)</th><th class="num">平均单品销量</th></tr></thead>
+        <tbody id="chQuickTable"></tbody>
+      </table>
+    </div>
+    <footer class="card-ft">点击行联动筛选对应渠道。</footer>
+  </section>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-  const top10Data = {{ top10_data|safe }};
-  const top10 = echarts.init(document.getElementById('top10'));
-  top10.setOption({
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-    legend: { data: ['销量(件)', '售价(元)'], top: 0 },
-    grid: { left: 60, right: 60, top: 45, bottom: 90 },
-    xAxis: { type: 'category', data: top10Data.names, axisLabel: { interval: 0, rotate: 22, fontSize: 11 } },
-    yAxis: [
-      { type: 'value', name: '销量(件)', axisLabel: { formatter: v => v >= 10000 ? v/10000 + '万' : v } },
-      { type: 'value', name: '售价(元)', min: 0, splitLine: { show: false } }
-    ],
-    series: [
-      {
-        name: '销量(件)', type: 'bar', data: top10Data.sales, barWidth: '42%',
-        itemStyle: {
-          borderRadius: [6, 6, 0, 0],
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1,
-            [{ offset: 0, color: '#a3323f' }, { offset: 1, color: '#d8a05a' }])
-        },
-        label: { show: true, position: 'top', formatter: p => p.value >= 10000 ? (p.value/10000)+'万' : p.value }
+(function () {
+  'use strict';
+  var P = PALETTE;
+  var FILTERS = Store.options;
+  var CHANNEL_COLORS = {};
+  (FILTERS.channel || []).forEach(function (c, i) {
+    CHANNEL_COLORS[c] = SERIES_COLORS[i % SERIES_COLORS.length];
+  });
+  var salesTrend = {{ sales_trend_json|safe }};
+
+  function renderSpark() {
+    var vals = salesTrend.map(function (d) { return d.sales; });
+    var el = document.getElementById('kpiSpark');
+    if (el) el.innerHTML = Chart.svgSpark(vals, { color: P.wine, width: 96, height: 34, label: '近 12 月整体销量走势' });
+  }
+
+  function setRing(ringId, txtId, pct) {
+    var ring = document.getElementById(ringId), txt = document.getElementById(txtId);
+    ring.style.setProperty('--p', Math.max(0, Math.min(100, pct)));
+    txt.textContent = Chart.fmtPct(pct);
+  }
+
+  function renderKpi() {
+    var k = Store.kpi(Store.filtered());
+    Chart.countUp(document.getElementById('kpiTotal'), k.total_cnt);
+    document.getElementById('kpiTotalSub').innerHTML =
+      '覆盖 <b>' + k.cat_cnt + '</b> 大品类 · <b>' + k.ch_cnt + '</b> 个渠道';
+    Chart.countUp(document.getElementById('kpiSales'), k.total_sales / 10000, { decimals: 1 });
+    document.getElementById('kpiSalesSub').innerHTML =
+      '单品平均销量 <b>' + Chart.fmtNum(k.avg_sales) + '</b> 件';
+    Chart.countUp(document.getElementById('kpiPrice'), k.median_price);
+    document.getElementById('kpiPriceSub').innerHTML =
+      '50% 商品集中在 <b>' + Chart.fmtNum(k.p25) + '–' + Chart.fmtNum(k.p75) + '</b> 元';
+    var span = Math.max(1, k.max_price - k.min_price);
+    document.getElementById('kpiRangeFill').style.left = ((k.p25 - k.min_price) / span * 100) + '%';
+    document.getElementById('kpiRangeFill').style.width = ((k.p75 - k.p25) / span * 100) + '%';
+    document.getElementById('kpiRangeMarker').style.left = ((k.median_price - k.min_price) / span * 100) + '%';
+    Chart.countUp(document.getElementById('kpiTop10'), k.top10_pct, { decimals: 1 });
+    document.getElementById('kpiTop10Sub').innerHTML =
+      '10 款贡献 <b>' + Chart.fmtWan(k.top10_sales) + '</b> 件 · 零动销率 <b>' + Chart.fmtPct(k.zero_pct) + '</b>';
+    setRing('kpiActiveRing', 'kpiActiveTxt', k.active_rate);
+    setRing('kpiTop10Ring', 'kpiTop10Txt', k.top10_pct);
+  }
+
+  function renderTop10() {
+    var list = Store.filtered().slice().sort(function (a, b) {
+      return b.sales - a.sales || b.price - a.price;
+    }).slice(0, 10);
+    var option = {
+      tooltip: {
+        trigger: 'axis', axisPointer: { type: 'shadow' },
+        formatter: function (params) {
+          var p = list[params[0].dataIndex];
+          if (!p) return '';
+          return '<b>' + Chart.escapeHtml(p.name) + '</b><br/>' +
+            '销量：' + Chart.fmtNum(p.sales) + ' 件<br/>' +
+            '售价：' + Chart.fmtNum(p.price) + ' 元<br/>' +
+            '品类：' + Chart.escapeHtml(p.category) + ' · 渠道：' + Chart.escapeHtml(p.channel);
+        }
       },
-      {
-        name: '售价(元)', type: 'line', yAxisIndex: 1, data: top10Data.prices,
-        smooth: true, symbol: 'circle', symbolSize: 8,
-        lineStyle: { width: 3, color: '#3b6fb6' }, itemStyle: { color: '#3b6fb6' }
-      }
-    ]
-  });
+      legend: { data: ['销量(件)', '售价(元)'] },
+      grid: { left: 16, right: 16, top: 52, bottom: 8 },
+      xAxis: Chart.categoryAxis(list.map(function (p) { return p.name; }), {
+        axisLabel: { interval: 0, rotate: 22, fontSize: 11, width: 92, overflow: 'truncate' }
+      }),
+      yAxis: [
+        Chart.valueAxis({ name: '销量(件)', axisLabel: { formatter: function (v) { return Chart.fmtWan(v); } } }),
+        Chart.valueAxis({ name: '售价(元)', min: 0, splitLine: false })
+      ],
+      series: [
+        {
+          name: '销量(件)', type: 'bar', barWidth: '42%', data: list.map(function (p) { return p.sales; }),
+          itemStyle: { borderRadius: [6, 6, 0, 0], color: Chart.grad(P.wineSoft, P.goldSoft) },
+          emphasis: { focus: 'series' },
+          label: { show: true, position: 'top', color: P.text, fontSize: 11, formatter: function (p) { return Chart.fmtWan(p.value); } }
+        },
+        {
+          name: '售价(元)', type: 'line', yAxisIndex: 1, data: list.map(function (p) { return p.price; }),
+          smooth: true, symbol: 'circle', symbolSize: 8,
+          lineStyle: { width: 3, color: P.blue }, itemStyle: { color: P.blue },
+          emphasis: { focus: 'series' }
+        }
+      ]
+    };
+    Chart.init('top10', option, { emptyText: '当前筛选下暂无商品数据' });
+  }
 
-  const pie = echarts.init(document.getElementById('pie'));
-  pie.setOption({
-    tooltip: { trigger: 'item', formatter: '{b}<br/>销量：{c} 件 ({d}%)' },
-    legend: { orient: 'vertical', right: 10, top: 'center', textStyle: { fontSize: 12 } },
-    color: ['#7a1f2b', '#c5a880', '#3b6fb6', '#2f9e6e', '#e08a3c', '#8e6fb0', '#5aa9c2', '#b05a6f', '#9a9a9a', '#6b7c93'],
-    series: [{
-      type: 'pie', radius: ['42%', '70%'], center: ['38%', '52%'],
-      avoidLabelOverlap: true,
-      itemStyle: { borderRadius: 6, borderColor: '#fff', borderWidth: 2 },
-      label: { formatter: '{b}\n{d}%', fontSize: 11 },
-      data: {{ pie_data|safe }}
-    }]
-  });
+  function renderHeat() {
+    var base = Store.query({ ignore: ['category', 'channel', 'keyword'] });
+    if (!base.length) {
+      Chart.init('catHeat', { series: [] }, { emptyText: '当前筛选下暂无商品数据' });
+      Chart.bindClick(null, null);
+      return;
+    }
+    var cats = FILTERS.category, chs = FILTERS.channel;
+    var salesMap = {}, cntMap = {};
+    base.forEach(function (p) {
+      var key = p.category + '|' + p.channel;
+      salesMap[key] = (salesMap[key] || 0) + p.sales;
+      cntMap[key] = (cntMap[key] || 0) + 1;
+    });
+    var totalSales = base.reduce(function (a, p) { return a + p.sales; }, 0);
+    var maxVal = 1;
+    Object.keys(salesMap).forEach(function (k) { if (salesMap[k] > maxVal) maxVal = salesMap[k]; });
+    var selCat = Store.filter.category, selCh = Store.filter.channel;
+    var data = [];
+    cats.forEach(function (c, ci) {
+      chs.forEach(function (ch, chi) {
+        var key = c + '|' + ch;
+        var v = salesMap[key] || 0;
+        var selectedCell = selCat === c && selCh === ch;
+        var keep = (!selCat && !selCh) || (selCat === c) || (selCh === ch);
+        data.push({
+          value: [chi, ci, v],
+          cnt: cntMap[key] || 0,
+          itemStyle: {
+            borderColor: selectedCell ? P.gold : P.white,
+            borderWidth: selectedCell ? 2 : 1,
+            opacity: keep ? 1 : 0.45
+          },
+          label: { color: v > maxVal * 0.55 ? P.white : P.heatDark }
+        });
+      });
+    });
+    var option = {
+      tooltip: {
+        formatter: function (p) {
+          var chi = p.value[0], ci = p.value[1], v = p.value[2];
+          var c = cats[ci], ch = chs[chi];
+          var cnt = p.data.cnt || 0;
+          var share = totalSales ? (v / totalSales * 100).toFixed(1) : '0.0';
+          return '<b>' + Chart.escapeHtml(c) + ' × ' + Chart.escapeHtml(ch) + '</b><br/>' +
+            '销量：' + Chart.fmtNum(v) + ' 件<br/>款数：' + cnt + ' 款<br/>占比：' + share + '%' +
+            (cnt === 0 ? '<br/><span style="opacity:.7">无样本</span>' : '');
+        }
+      },
+      grid: { left: 8, right: 12, top: 8, bottom: 46 },
+      xAxis: Chart.categoryAxis(chs, { axisLabel: { interval: 0, fontSize: 11 } }),
+      yAxis: Chart.categoryAxis(cats, { inverse: true, axisLabel: { fontSize: 11 } }),
+      visualMap: {
+        min: 0, max: maxVal, calculable: false, orient: 'horizontal',
+        right: 12, bottom: 4, itemWidth: 10, itemHeight: 110,
+        text: ['高', '低'], textStyle: { color: P.muted, fontSize: 11 },
+        inRange: { color: P.heatRange }
+      },
+      series: [{
+        name: '销量', type: 'heatmap', data: data,
+        label: {
+          show: true, fontSize: 10,
+          formatter: function (p) { return p.value[2] > 0 ? Chart.fmtWan(p.value[2]) : ''; }
+        },
+        emphasis: { itemStyle: { shadowBlur: 8, shadowColor: 'rgba(0,0,0,.2)' } }
+      }]
+    };
+    var inst = Chart.init('catHeat', option, { emptyText: '当前筛选下暂无商品数据' });
+    Chart.bindClick(inst, function (p) {
+      if (!p || !p.value) return;
+      var c = cats[p.value[1]], ch = chs[p.value[0]];
+      var same = Store.filter.category === c && Store.filter.channel === ch;
+      Store.set(same ? { category: null, channel: null } : { category: c, channel: ch });
+    });
+  }
 
-  const funnel = echarts.init(document.getElementById('funnel'));
-  funnel.setOption({
-    tooltip: { trigger: 'item', formatter: '{b}<br/>{c} 件' },
-    color: ['#7a1f2b', '#a3323f', '#c56b5a', '#d8a05a', '#c5a880', '#8a8a99', '#b9b7c8'],
-    series: [{
-      type: 'funnel', left: '8%', width: '84%', top: 20, bottom: 20,
-      minSize: '20%', gap: 3,
-      label: { formatter: '{b}  {c}', fontSize: 12 },
-      itemStyle: { borderColor: '#fff', borderWidth: 1 },
-      data: {{ funnel_data|safe }}
-    }]
-  });
+  function renderPie() {
+    var base = Store.query({ ignore: ['category', 'keyword'] });
+    var salesM = {}, cntM = {};
+    base.forEach(function (p) {
+      salesM[p.category] = (salesM[p.category] || 0) + p.sales;
+      cntM[p.category] = (cntM[p.category] || 0) + 1;
+    });
+    var data = Object.keys(salesM).filter(function (k) { return salesM[k] > 0; })
+      .map(function (name) {
+        return {
+          name: name, value: salesM[name],
+          itemStyle: { color: CATEGORY_COLOR[name] || P.muted },
+          selected: Store.filter.category === name
+        };
+      }).sort(function (a, b) { return b.value - a.value; });
+    if (!data.length) {
+      Chart.init('pie', { series: [] }, { emptyText: '当前筛选下暂无销量数据' });
+      Chart.bindClick(null, null);
+      return;
+    }
+    var total = data.reduce(function (a, d) { return a + d.value; }, 0);
+    var option = {
+      tooltip: {
+        trigger: 'item',
+        formatter: function (p) {
+          return '<b>' + Chart.escapeHtml(p.name) + '</b><br/>销量：' + Chart.fmtNum(p.value) +
+            ' 件（' + p.percent + '%）<br/>款数：' + (cntM[p.name] || 0) + ' 款';
+        }
+      },
+      legend: {
+        orient: 'vertical', right: 0, top: 'middle', type: 'scroll',
+        itemWidth: 10, itemHeight: 10,
+        textStyle: { color: P.muted, fontSize: 11 },
+        pageIconColor: P.wine, pageIconInactiveColor: P.line
+      },
+      title: {
+        text: Chart.fmtWan(total), subtext: '总销量(件)',
+        left: '34%', top: '43%', textAlign: 'center',
+        textStyle: { fontSize: 16, fontWeight: 700, color: P.ink },
+        subtextStyle: { fontSize: 11, color: P.muted }
+      },
+      series: [{
+        name: '品类销量', type: 'pie', radius: ['46%', '72%'], center: ['35%', '52%'],
+        selectedMode: 'single', selectedOffset: 8, avoidLabelOverlap: true,
+        itemStyle: { borderRadius: 6, borderColor: P.white, borderWidth: 2 },
+        label: { formatter: '{d}%', fontSize: 11, color: P.muted },
+        labelLine: { length: 8, length2: 6 },
+        emphasis: { scale: true, scaleSize: 4 },
+        data: data
+      }]
+    };
+    var inst = Chart.init('pie', option, { emptyText: '当前筛选下暂无销量数据' });
+    Chart.bindClick(inst, function (p) {
+      if (!p || p.componentType !== 'series') return;
+      Store.set({ category: Store.filter.category === p.name ? null : p.name });
+    });
+  }
 
-  window.addEventListener('resize', () => { top10.resize(); pie.resize(); funnel.resize(); });
+  function renderFunnel() {
+    var base = Store.query({ ignore: ['channel', 'keyword'] });
+    var salesM = {}, cntM = {};
+    base.forEach(function (p) {
+      salesM[p.channel] = (salesM[p.channel] || 0) + p.sales;
+      cntM[p.channel] = (cntM[p.channel] || 0) + 1;
+    });
+    var total = base.reduce(function (a, p) { return a + p.sales; }, 0);
+    var data = FILTERS.channel.filter(function (ch) { return (salesM[ch] || 0) > 0; })
+      .map(function (ch) {
+        var dim = Store.filter.channel && Store.filter.channel !== ch;
+        return {
+          name: ch, value: salesM[ch],
+          cnt: cntM[ch] || 0,
+          share: total ? (salesM[ch] / total * 100).toFixed(1) : '0.0',
+          itemStyle: { color: Chart.hexA(CHANNEL_COLORS[ch] || P.wine, dim ? 0.3 : 1) }
+        };
+      }).sort(function (a, b) { return b.value - a.value; });
+    if (!data.length) {
+      Chart.init('funnel', { series: [] }, { emptyText: '当前筛选下暂无销量数据' });
+      Chart.bindClick(null, null);
+      return;
+    }
+    var option = {
+      tooltip: {
+        trigger: 'item',
+        formatter: function (p) {
+          return '<b>' + Chart.escapeHtml(p.name) + '</b><br/>销量：' + Chart.fmtNum(p.value) +
+            ' 件<br/>占比：' + p.data.share + '%<br/>款数：' + p.data.cnt + ' 款';
+        }
+      },
+      series: [{
+        name: '渠道销量', type: 'funnel', left: '6%', width: '88%', top: 14, bottom: 14,
+        minSize: '24%', maxSize: '96%', gap: 3, sort: 'descending',
+        label: {
+          show: true, position: 'inside', fontSize: 12, color: P.white,
+          textShadowColor: 'rgba(0,0,0,.25)', textShadowBlur: 2,
+          formatter: function (p) { return p.name + '  ' + Chart.fmtWan(p.value) + ' 件'; }
+        },
+        labelLine: { show: false },
+        itemStyle: { borderColor: P.white, borderWidth: 1 },
+        emphasis: { focus: 'self' },
+        data: data
+      }]
+    };
+    var inst = Chart.init('funnel', option, { emptyText: '当前筛选下暂无销量数据' });
+    Chart.bindClick(inst, function (p) {
+      if (!p || p.componentType !== 'series') return;
+      Store.set({ channel: Store.filter.channel === p.name ? null : p.name });
+    });
+  }
+
+  function renderQuickTable() {
+    var base = Store.query({ ignore: ['channel', 'keyword'] });
+    var m = {};
+    base.forEach(function (p) {
+      var o = m[p.channel] || (m[p.channel] = { cnt: 0, sales: 0 });
+      o.cnt += 1;
+      o.sales += p.sales;
+    });
+    var rows = FILTERS.channel.filter(function (ch) { return m[ch]; }).map(function (ch) {
+      return { ch: ch, cnt: m[ch].cnt, sales: m[ch].sales };
+    }).sort(function (a, b) { return b.sales - a.sales; });
+    var tb = document.getElementById('chQuickTable');
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="4" class="tbl-empty">暂无该分组数据</td></tr>';
+      return;
+    }
+    tb.innerHTML = rows.map(function (r) {
+      return '<tr class="clickable' + (Store.filter.channel === r.ch ? ' on' : '') + '" data-ch="' + Chart.escapeHtml(r.ch) + '">' +
+        '<td><span class="tag tag-gold">' + Chart.escapeHtml(r.ch) + '</span></td>' +
+        '<td class="num">' + r.cnt + '</td>' +
+        '<td class="num">' + Chart.fmtNum(r.sales) + '</td>' +
+        '<td class="num"><b>' + Chart.fmtNum(Math.round(r.sales / r.cnt)) + '</b></td></tr>';
+    }).join('');
+    tb.querySelectorAll('tr.clickable').forEach(function (tr) {
+      tr.addEventListener('click', function () {
+        var ch = tr.getAttribute('data-ch');
+        Store.set({ channel: Store.filter.channel === ch ? null : ch });
+      });
+    });
+  }
+
+  function apply() {
+    var empty = Store.filtered().length === 0;
+    Chart.setPageEmpty(empty);
+    renderKpi();
+    if (empty) return;
+    renderTop10();
+    renderHeat();
+    renderPie();
+    renderFunnel();
+    renderQuickTable();
+  }
+
+  Chart.ready(function () {
+    Chart.animateIn();
+    renderSpark();
+    Store.onChange(apply);
+    apply();
+    var btn = document.getElementById('emptyReset');
+    if (btn) btn.addEventListener('click', function () { Store.reset(); });
+  });
+})();
 </script>
 {% endblock %}

@@ -1,0 +1,271 @@
+[
+  {
+    "tool": "generate_treemap_chart",
+    "args": {
+      "title": "Coach品类销量矩阵（按子分类层级展开）",
+      "theme": "default",
+      "width": 900,
+      "height": 560,
+      "data": [
+        { "name": "包袋", "value": 97489, "children": [
+          { "name": "托特包", "value": 49260 },
+          { "name": "流浪包", "value": 20303 },
+          { "name": "波士顿包", "value": 10685 },
+          { "name": "单肩包", "value": 9833 },
+          { "name": "麻将包", "value": 4614 },
+          { "name": "月牙包", "value": 888 },
+          { "name": "水桶包", "value": 755 },
+          { "name": "腋下包", "value": 621 },
+          { "name": "其他包袋", "value": 30 }
+        ]},
+        { "name": "香水", "value": 42051, "children": [
+          { "name": "女士香水", "value": 31020 },
+          { "name": "香水小样", "value": 9055 },
+          { "name": "香水礼盒", "value": 1476 },
+          { "name": "男士香水", "value": 500 }
+        ]},
+        { "name": "围巾丝巾", "value": 2208, "children": [
+          { "name": "围巾", "value": 2208 }
+        ]},
+        { "name": "钱包卡包", "value": 1221, "children": [
+          { "name": "钱包", "value": 1221 }
+        ]},
+        { "name": "手表", "value": 952, "children": [
+          { "name": "女士手表", "value": 952 }
+        ]},
+        { "name": "首饰", "value": 644 },
+        { "name": "腰带", "value": 345 },
+        { "name": "其他配饰", "value": 307 },
+        { "name": "服饰", "value": 146 },
+        { "name": "鞋靴", "value": 86 }
+      ]
+    }
+  },
+  {
+    "tool": "generate_column_chart",
+    "args": {
+      "title": "Coach Top 10 爆品销量排行",
+      "theme": "default",
+      "width": 900,
+      "height": 500,
+      "axisXTitle": "产品",
+      "axisYTitle": "销量（件）",
+      "group": false,
+      "stack": false,
+      "data": [
+        { "category": "C041 CITY15托特包", "value": 20000, "group": "托特包" },
+        { "category": "C103 雾隐玫瑰香水", "value": 20000, "group": "香水" },
+        { "category": "C001 CITY33托特包", "value": 10000, "group": "托特包" },
+        { "category": "C006 雾隐玫瑰香水", "value": 10000, "group": "香水" },
+        { "category": "C072 LAUREL流浪包", "value": 10000, "group": "流浪包" },
+        { "category": "C115 LAUREL22流浪包", "value": 10000, "group": "流浪包" },
+        { "category": "C002 ROWAN波士顿包", "value": 9000, "group": "波士顿包" },
+        { "category": "C149 香水小样套装", "value": 8000, "group": "香水小样" },
+        { "category": "C096 CITY单肩包", "value": 7000, "group": "单肩包" },
+        { "category": "C044 MOLLIE25托特包", "value": 3000, "group": "托特包" }
+      ]
+    }
+  },
+  {
+    "tool": "generate_pie_chart",
+    "args": {
+      "title": "Coach价格带销量分布",
+      "theme": "default",
+      "width": 700,
+      "height": 560,
+      "innerRadius": 0.55,
+      "data": [
+        { "category": "1000-2000元（主力价格带）", "value": 80232 },
+        { "category": "0-500元（入门引流）", "value": 43729 },
+        { "category": "2000-3000元（中高端）", "value": 10733 },
+        { "category": "500-1000元（次主力）", "value": 10854 },
+        { "category": "3000元以上（高端稀缺）", "value": 1 }
+      ]
+    }
+  },
+  {
+    "tool": "generate_bar_chart",
+    "args": {
+      "title": "Coach渠道竞争格局（销量与商品数对比）",
+      "theme": "default",
+      "width": 900,
+      "height": 480,
+      "axisXTitle": "销量（件）",
+      "axisYTitle": "渠道",
+      "group": false,
+      "stack": false,
+      "data": [
+        { "category": "官方奥莱", "value": 55800 },
+        { "category": "平台自营", "value": 45495 },
+        { "category": "未知渠道", "value": 18717 },
+        { "category": "海外代购", "value": 13209 },
+        { "category": "奥莱店", "value": 10927 },
+        { "category": "专柜渠道", "value": 1001 },
+        { "category": "官方旗舰", "value": 400 }
+      ]
+    }
+  },
+  {
+    "tool": "generate_bar_chart",
+    "args": {
+      "title": "Coach小分类销量需求排行TOP15",
+      "theme": "default",
+      "width": 900,
+      "height": 560,
+      "axisXTitle": "销量（件）",
+      "axisYTitle": "商品小分类",
+      "group": false,
+      "stack": false,
+      "data": [
+        { "category": "托特包", "value": 49260 },
+        { "category": "女士香水", "value": 31020 },
+        { "category": "流浪包", "value": 20303 },
+        { "category": "波士顿包", "value": 10685 },
+        { "category": "单肩包", "value": 9833 },
+        { "category": "香水小样", "value": 9055 },
+        { "category": "麻将包", "value": 4614 },
+        { "category": "围巾", "value": 2208 },
+        { "category": "香水礼盒", "value": 1476 },
+        { "category": "钱包", "value": 1221 },
+        { "category": "女士手表", "value": 952 },
+        { "category": "月牙包", "value": 888 },
+        { "category": "水桶包", "value": 755 },
+        { "category": "腋下包", "value": 621 },
+        { "category": "男士香水", "value": 500 }
+      ]
+    }
+  },
+  {
+    "tool": "generate_word_cloud_chart",
+    "args": {
+      "title": "Coach商品关键词需求词云（按销量加权）",
+      "theme": "default",
+      "width": 900,
+      "height": 560,
+      "data": [
+        { "text": "奥莱", "value": 68731 },
+        { "text": "官方", "value": 56600 },
+        { "text": "托特", "value": 49260 },
+        { "text": "CITY", "value": 48133 },
+        { "text": "香水", "value": 42051 },
+        { "text": "雾隐玫瑰", "value": 38000 },
+        { "text": "老花", "value": 36085 },
+        { "text": "流浪包", "value": 20530 },
+        { "text": "LAUREL", "value": 20278 },
+        { "text": "经典", "value": 12660 },
+        { "text": "通勤", "value": 12623 },
+        { "text": "ROWAN", "value": 10886 },
+        { "text": "桶包", "value": 10755 },
+        { "text": "波士顿", "value": 10685 },
+        { "text": "小样", "value": 9050 },
+        { "text": "MOLLIE", "value": 6200 },
+        { "text": "麻将包", "value": 4614 },
+        { "text": "腋下包", "value": 3993 },
+        { "text": "礼物", "value": 3450 },
+        { "text": "NOLITA", "value": 3162 },
+        { "text": "大容量", "value": 3015 },
+        { "text": "百搭", "value": 2606 },
+        { "text": "STATION", "value": 2300 },
+        { "text": "围巾", "value": 2208 },
+        { "text": "羊绒", "value": 2200 },
+        { "text": "皮具", "value": 2008 },
+        { "text": "时尚", "value": 1741 },
+        { "text": "礼盒", "value": 1733 },
+        { "text": "粉色", "value": 1505 },
+        { "text": "BROOKLYN", "value": 1500 },
+        { "text": "PLAZA", "value": 1301 },
+        { "text": "钱包", "value": 1221 },
+        { "text": "披肩", "value": 1208 },
+        { "text": "海外代购", "value": 1197 },
+        { "text": "手拿包", "value": 1045 },
+        { "text": "休闲", "value": 1011 },
+        { "text": "丝巾", "value": 1000 },
+        { "text": "FIONA", "value": 1000 },
+        { "text": "水漾之花", "value": 1000 },
+        { "text": "手表", "value": 952 },
+        { "text": "半月包", "value": 888 },
+        { "text": "拉链", "value": 855 },
+        { "text": "水桶包", "value": 755 },
+        { "text": "首饰", "value": 544 },
+        { "text": "链条", "value": 538 },
+        { "text": "EMILY", "value": 515 },
+        { "text": "印花", "value": 469 },
+        { "text": "气质", "value": 446 },
+        { "text": "盒子包", "value": 427 },
+        { "text": "简约", "value": 403 }
+      ]
+    }
+  },
+  {
+    "tool": "generate_scatter_chart",
+    "args": {
+      "title": "Coach商品价格-销量关系图（气泡=销售额）",
+      "theme": "default",
+      "width": 900,
+      "height": 560,
+      "axisXTitle": "售价（元）",
+      "axisYTitle": "销量（件）",
+      "data": [
+        { "x": 1208, "y": 20000, "group": "包袋" },
+        { "x": 184, "y": 20000, "group": "香水" },
+        { "x": 1510, "y": 10000, "group": "包袋" },
+        { "x": 171, "y": 10000, "group": "香水" },
+        { "x": 2394, "y": 10000, "group": "包袋" },
+        { "x": 1794, "y": 10000, "group": "包袋" },
+        { "x": 1310, "y": 9000, "group": "包袋" },
+        { "x": 13, "y": 8000, "group": "香水" },
+        { "x": 1903, "y": 7000, "group": "包袋" },
+        { "x": 1109, "y": 3000, "group": "包袋" },
+        { "x": 895, "y": 3000, "group": "包袋" },
+        { "x": 1373, "y": 2000, "group": "包袋" },
+        { "x": 1114, "y": 2000, "group": "包袋" },
+        { "x": 1703, "y": 1000, "group": "包袋" },
+        { "x": 1303, "y": 1000, "group": "包袋" },
+        { "x": 651, "y": 1000, "group": "围巾丝巾" },
+        { "x": 884, "y": 1000, "group": "包袋" },
+        { "x": 251, "y": 1000, "group": "香水" },
+        { "x": 1453, "y": 1000, "group": "包袋" },
+        { "x": 1692, "y": 1000, "group": "包袋" },
+        { "x": 1306, "y": 1000, "group": "包袋" },
+        { "x": 549, "y": 1000, "group": "围巾丝巾" },
+        { "x": 91, "y": 1000, "group": "香水" },
+        { "x": 289, "y": 1000, "group": "钱包卡包" },
+        { "x": 899, "y": 1000, "group": "包袋" },
+        { "x": 1331, "y": 700, "group": "包袋" },
+        { "x": 1719, "y": 700, "group": "包袋" },
+        { "x": 979, "y": 700, "group": "包袋" },
+        { "x": 1408, "y": 600, "group": "包袋" },
+        { "x": 170, "y": 600, "group": "香水" },
+        { "x": 1394, "y": 500, "group": "包袋" },
+        { "x": 1443, "y": 500, "group": "包袋" },
+        { "x": 1399, "y": 500, "group": "包袋" },
+        { "x": 163, "y": 500, "group": "香水" },
+        { "x": 1064, "y": 400, "group": "包袋" },
+        { "x": 1419, "y": 400, "group": "包袋" },
+        { "x": 269, "y": 400, "group": "香水" },
+        { "x": 1594, "y": 400, "group": "包袋" },
+        { "x": 295, "y": 400, "group": "香水" },
+        { "x": 678, "y": 300, "group": "包袋" },
+        { "x": 1531, "y": 300, "group": "包袋" },
+        { "x": 1708, "y": 300, "group": "包袋" },
+        { "x": 1307, "y": 300, "group": "包袋" },
+        { "x": 1799, "y": 300, "group": "包袋" },
+        { "x": 863, "y": 300, "group": "包袋" },
+        { "x": 939, "y": 300, "group": "包袋" },
+        { "x": 1905, "y": 300, "group": "包袋" },
+        { "x": 1203, "y": 200, "group": "包袋" },
+        { "x": 1432, "y": 200, "group": "包袋" },
+        { "x": 1184, "y": 200, "group": "包袋" },
+        { "x": 2103, "y": 200, "group": "包袋" },
+        { "x": 1119, "y": 200, "group": "包袋" },
+        { "x": 793, "y": 200, "group": "手表" },
+        { "x": 1253, "y": 200, "group": "手表" },
+        { "x": 978, "y": 200, "group": "包袋" },
+        { "x": 1274, "y": 200, "group": "包袋" },
+        { "x": 576, "y": 200, "group": "首饰" },
+        { "x": 1122, "y": 200, "group": "包袋" },
+        { "x": 628, "y": 200, "group": "腰带" }
+      ]
+    }
+  }
+]

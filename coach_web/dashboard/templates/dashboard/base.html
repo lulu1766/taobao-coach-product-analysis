@@ -7,12 +7,14 @@
   <title>{% block title %}Coach 商品数据分析系统{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'dashboard/css/dashboard.css' %}">
   <script src="{% static 'dashboard/js/echarts.min.js' %}"></script>
+  <script src="{% static 'dashboard/js/theme.js' %}"></script>
+  <script src="{% static 'dashboard/js/chart.js' %}"></script>
   {% block head_extra %}{% endblock %}
 </head>
 <body>
 <div class="layout">
   <!-- 侧边栏 -->
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidebar">
     <div class="logo">
       <span class="logo-mark">C</span>
       <div class="logo-text">
@@ -20,7 +22,7 @@
         <small>商品数据分析系统</small>
       </div>
     </div>
-    <nav class="menu">
+    <nav class="menu" aria-label="主导航">
       <a href="{% url 'index' %}" class="menu-item {% if active == 'index' %}on{% endif %}">
         <span class="ico">⌂</span> 数据总览
       </a>
@@ -42,22 +44,83 @@
         <span class="ico">📈</span> LSTM 销量预测
       </a>
     </nav>
-    <div class="sidebar-footer">数据周期：2024.10 – 2027.03<br>数据源：淘宝公开商品数据</div>
+    <div class="sidebar-footer">Coach 商品数据分析系统 · v2.0</div>
   </aside>
+  <div class="sidebar-mask" id="sidebarMask"></div>
 
   <!-- 主区域 -->
   <div class="main">
     <header class="topbar">
+      <button class="menu-toggle" id="menuToggle" type="button" aria-label="展开导航" aria-controls="sidebar" aria-expanded="false">☰</button>
       <div class="page-title">{% block page_title %}{% endblock %}</div>
       <div class="user-box">
         <span class="dot"></span> 数据分析师
       </div>
     </header>
-    <main class="content">
+
+    {% if show_filters %}
+    <div class="filter-bar" id="filterBar" role="region" aria-label="全局筛选">
+      <div class="filter-controls">
+        <label class="filter-item">
+          <span>品类</span>
+          <select id="fCategory" aria-label="按品类筛选"></select>
+        </label>
+        <label class="filter-item">
+          <span>渠道</span>
+          <select id="fChannel" aria-label="按渠道筛选"></select>
+        </label>
+        <label class="filter-item">
+          <span>价格带</span>
+          <select id="fBand" aria-label="按价格带筛选"></select>
+        </label>
+        <button class="btn-reset" id="filterReset" type="button" disabled>重置</button>
+        <div class="filter-chips" id="filterChips"></div>
+      </div>
+      <div class="filter-meta" id="filterMeta">
+        <span class="meta-dot"></span>数据更新 {{ meta.updated|default:"—" }} · 样本 <b>{{ meta.total|default:0 }}</b> 款
+      </div>
+    </div>
+    {% endif %}
+
+    <main class="content" id="content">
       {% block content %}{% endblock %}
     </main>
   </div>
 </div>
+
+<script>
+  window.COACH_PRODUCTS = {{ products_json|default:"[]"|safe }};
+  window.COACH_FILTERS = {{ filters_json|default:"{}"|safe }};
+  window.COACH_META = {{ meta_json|default:"{}"|safe }};
+  window.COACH_KEYWORD_MAP = {{ keyword_map_json|default:"{}"|safe }};
+</script>
+{% if show_filters %}<script src="{% static 'dashboard/js/store.js' %}"></script>{% endif %}
+<script>
+  (function () {
+    var body = document.body;
+    var btn = document.getElementById('menuToggle');
+    var mask = document.getElementById('sidebarMask');
+    function close() {
+      body.classList.remove('sidebar-open');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+    function toggle() {
+      var open = body.classList.toggle('sidebar-open');
+      if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    if (btn) btn.addEventListener('click', toggle);
+    if (mask) mask.addEventListener('click', close);
+    document.querySelectorAll('.sidebar .menu-item').forEach(function (a) {
+      a.addEventListener('click', close);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') close();
+    });
+    window.addEventListener('resize', function () {
+      if (window.innerWidth > 1024) close();
+    });
+  })();
+</script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

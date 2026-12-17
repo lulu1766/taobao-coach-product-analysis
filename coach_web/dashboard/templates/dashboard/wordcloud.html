@@ -5,64 +5,278 @@
 {% block page_title %}商品标题词云分析{% endblock %}
 
 {% block content %}
+<div id="pageEmpty" class="empty-state" hidden>
+  <span class="empty-ico">∅</span>
+  <h4>暂无符合当前筛选条件的商品数据</h4>
+  <p>试试放宽品类 / 渠道 / 价格带条件，或移除关键词筛选</p>
+  <button class="btn-reset" id="emptyReset" type="button">重置筛选</button>
+</div>
+
 <div class="grid g-21">
-  <div class="card">
-    <h3>352 个商品标题高频关键词词云（jieba 分词）</h3>
-    <div id="cloud" class="chart tall"></div>
-  </div>
-  <div class="card">
-    <h3>关键词词频 TOP15</h3>
-    <div id="kwBar" class="chart tall"></div>
-  </div>
+  <section class="card">
+    <header class="card-hd">
+      <h3>商品标题高频关键词词云（jieba 分词）</h3>
+      <div class="card-tools"><span class="tag tag-gold">点击关键词联动</span></div>
+    </header>
+    <div id="cloud" class="chart tall is-loading" role="img" aria-label="商品标题高频关键词词云"></div>
+    <footer class="card-ft">
+      <div id="cloudLegend" style="margin-bottom:4px"></div>
+      口径：词大小=词频（命中商品款数）；颜色=关键词所属分组（全站固定，不再随机取色）；点击关键词联动右侧条形与下方明细，再次点击或点空白取消。
+    </footer>
+  </section>
+  <section class="card">
+    <header class="card-hd"><h3>关键词 TOP15：词频 vs 平均销量</h3></header>
+    <div id="kwBar" class="chart tall is-loading" role="img" aria-label="关键词词频与平均销量对比图"></div>
+    <footer class="card-ft">口径：柱=词频（命中款数，次），金色菱形虚线=命中商品平均销量（件）；悬停查看词频、平均销量与总销量；点击条形联动关键词。</footer>
+  </section>
+</div>
+
+<div class="grid">
+  <section class="card">
+    <header class="card-hd"><h3 id="kwTableTitle">关键词效率明细 TOP30</h3></header>
+    <div class="tbl-wrap">
+      <table>
+        <thead id="kwThead"></thead>
+        <tbody id="kwTable"></tbody>
+      </table>
+    </div>
+    <footer class="card-ft">口径：平均销量为「命中商品」的均值（一个标题可命中多个关键词，非独立归因）；「高频低效」=词频排名前 10 但平均销量排名处于后半段，「低频高效」=平均销量排名前 10 但词频排名处于后半段。</footer>
+  </section>
 </div>
 
 <div class="model-note">
-  <b>分析方法：</b>使用 jieba 对 352 条商品标题进行中文分词，同时正则提取英文型号词（如 CITY、TABBY），
-  剔除「COACH/蔻驰/女士/官方/正品/代购」等品牌词与营销停用词后统计词频。
-  <br><b>商业解读：</b>「单肩 / 手提 / 托特 / 斜挎」等包型词高频出现，反映需求集中在实用型通勤包款；
-  「CITY / 奥莱」印证爆款系列与折扣渠道是淘宝搜索心智的核心。
+  <p><b>分析方法：</b>使用 jieba 对 352 条商品标题进行中文分词，同时正则提取英文型号词（如 CITY、TABBY），剔除「COACH/蔻驰/女士/官方/正品/代购」等品牌词与营销停用词后统计词频，并汇总每个关键词命中商品的销量。</p>
+  <p><b>商业解读：</b>「单肩 / 手提 / 托特 / 斜挎」等包型词高频出现，反映需求集中在实用型通勤包款；「CITY / 奥莱」印证爆款系列与折扣渠道是淘宝搜索心智的核心。结合平均销量可识别"词频高但动销弱"的无效卖点词。</p>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-  const cloudData = {{ cloud_data|safe }};
-  const cloud = echarts.init(document.getElementById('cloud'));
-  cloud.setOption({
-    tooltip: { formatter: p => p.name + '：出现 ' + p.value + ' 次' },
-    series: [{
-      type: 'wordCloud',
-      shape: 'circle', left: 'center', top: 20, width: '95%', height: '88%',
-      sizeRange: [14, 64], rotationRange: [-30, 30], gridSize: 8,
-      drawOutOfBound: false,
-      textStyle: {
-        fontFamily: 'Microsoft YaHei', fontWeight: 'bold',
-        color: () => {
-          const palette = ['#7a1f2b','#a3323f','#c56b5a','#d8a05a','#c5a880',
-                           '#3b6fb6','#2f9e6e','#8e6fb0','#6b5b48','#b05a6f'];
-          return palette[Math.floor(Math.random() * palette.length)];
+(function () {
+  'use strict';
+  var P = PALETTE;
+  var KW = {{ wordcloud_json|safe }};
+  var KMAP = {{ keyword_map_json|safe }};
+  var GROUP_TAG = { '包型背法': 'tag-wine', '系列': 'tag-blue', '材质颜色': 'tag-gold', '其他': 'tag-muted' };
+
+  function computeList() {
+    var base = Store.query({ ignore: ['keyword'] });
+    var idSet = {};
+    base.forEach(function (p) { idSet[p.pid] = true; });
+    var list = [];
+    KW.forEach(function (it) {
+      var pids = (KMAP[it.name] || []).filter(function (pid) { return idSet[pid]; });
+      if (!pids.length) return;
+      var total = 0;
+      pids.forEach(function (pid) { var p = Store.byId[pid]; if (p) total += p.sales; });
+      list.push({
+        name: it.name, value: pids.length, hit_count: pids.length,
+        avg_sales: Math.round(total / pids.length), total_sales: total,
+        group: it.group, pids: pids
+      });
+    });
+    list.sort(function (a, b) { return b.value - a.value || b.avg_sales - a.avg_sales; });
+    return { list: list, idSet: idSet };
+  }
+
+  /* ---------- 词云 ---------- */
+  function renderCloud(list) {
+    var sel = Store.filter.keyword;
+    var data = list.map(function (it) {
+      var color = GROUP_COLOR[it.group] || P.muted;
+      var isSel = sel === it.name;
+      return {
+        name: it.name, value: it.value,
+        textStyle: { color: sel ? (isSel ? P.wine : Chart.hexA(color, 0.25)) : color }
+      };
+    }).sort(function (a, b) { return a.value - b.value; });
+    var option = {
+      tooltip: {
+        formatter: function (p) {
+          var it = list.filter(function (x) { return x.name === p.name; })[0];
+          if (!it) return Chart.escapeHtml(p.name);
+          return '<b>' + Chart.escapeHtml(it.name) + '</b>（' + it.group + '）<br/>' +
+            '词频：' + it.value + ' 次（命中 ' + it.hit_count + ' 款）<br/>' +
+            '平均销量：' + Chart.fmtNum(it.avg_sales) + ' 件<br/>' +
+            '总销量：' + Chart.fmtNum(it.total_sales) + ' 件';
         }
       },
-      emphasis: { textStyle: { textShadowBlur: 8, textShadowColor: 'rgba(0,0,0,.25)' } },
-      data: cloudData
-    }]
-  });
+      series: [{
+        name: '关键词', type: 'wordCloud', shape: 'circle',
+        left: 'center', top: 16, width: '96%', height: '86%',
+        sizeRange: [14, 60], rotationRange: [-20, 20], rotationStep: 15,
+        gridSize: 8, drawOutOfBound: false, layoutAnimation: true,
+        textStyle: { fontFamily: 'Microsoft YaHei, PingFang SC, sans-serif', fontWeight: 'bold' },
+        emphasis: { textStyle: { textShadowBlur: 8, textShadowColor: 'rgba(0,0,0,.25)' } },
+        data: data
+      }]
+    };
+    var inst = Chart.init('cloud', option, { emptyText: '当前筛选下暂无关键词数据' });
+    Chart.bindClick(inst, function (p) {
+      if (!p || !p.name) return;
+      Store.set({ keyword: Store.filter.keyword === p.name ? null : p.name });
+    });
+    Chart.bindZrClick(inst, function (e) {
+      if (!e.target && Store.filter.keyword) Store.set({ keyword: null });
+    });
+  }
 
-  const kw = { names: {{ names|safe }}, counts: {{ counts|safe }} };
-  const kwBar = echarts.init(document.getElementById('kwBar'));
-  kwBar.setOption({
-    tooltip: { trigger: 'axis' },
-    grid: { left: 70, right: 30, top: 15, bottom: 25 },
-    xAxis: { type: 'value' },
-    yAxis: { type: 'category', data: kw.names, inverse: false, axisLabel: { fontSize: 11 } },
-    series: [{
-      type: 'bar', data: kw.counts, barWidth: '58%',
-      itemStyle: { borderRadius: [0,5,5,0],
-        color: new echarts.graphic.LinearGradient(0,0,1,0,
-          [{offset:0,color:'#c5a880'},{offset:1,color:'#7a1f2b'}]) },
-      label: { show: true, position: 'right' }
-    }]
+  /* ---------- 词频 vs 平均销量 ---------- */
+  function renderBar(list) {
+    var top = list.slice(0, 15);
+    if (!top.length) {
+      Chart.init('kwBar', { series: [] }, { emptyText: '当前筛选下暂无关键词数据' });
+      Chart.bindClick(null, null);
+      return;
+    }
+    var names = top.map(function (t) { return t.name; });
+    var sel = Store.filter.keyword;
+    var option = {
+      tooltip: {
+        trigger: 'axis', axisPointer: { type: 'shadow' },
+        formatter: function (params) {
+          var it = top[params[0].dataIndex];
+          return '<b>' + Chart.escapeHtml(it.name) + '</b>（' + it.group + '）<br/>' +
+            '词频：' + it.value + ' 次（命中 ' + it.hit_count + ' 款）<br/>' +
+            '平均销量：' + Chart.fmtNum(it.avg_sales) + ' 件<br/>' +
+            '总销量：' + Chart.fmtNum(it.total_sales) + ' 件';
+        }
+      },
+      legend: { top: 0, data: ['词频', '平均销量'] },
+      grid: { left: 12, right: 58, top: 58, bottom: 24 },
+      xAxis: [
+        Chart.valueAxis({
+          name: '词频(次)', nameLocation: 'middle', nameGap: 26, minInterval: 1,
+          axisLabel: { fontSize: 10 }
+        }),
+        Chart.valueAxis({
+          name: '平均销量(件)', position: 'top', nameGap: 8, splitLine: false,
+          nameTextStyle: { color: P.gold, fontSize: 11 },
+          axisLabel: { color: P.gold, fontSize: 10, formatter: function (v) { return Chart.fmtWan(v); } }
+        })
+      ],
+      yAxis: Chart.categoryAxis(names, {
+        inverse: true,
+        axisLabel: { fontSize: 11, width: 68, overflow: 'truncate' }
+      }),
+      series: [
+        {
+          name: '词频', type: 'bar', barWidth: '50%',
+          data: top.map(function (it) {
+            return {
+              value: it.value,
+              itemStyle: {
+                borderRadius: [0, 5, 5, 0],
+                color: Chart.grad(P.goldSoft, P.wine, true),
+                opacity: sel && sel !== it.name ? 0.22 : 1
+              }
+            };
+          }),
+          emphasis: { focus: 'series' }
+        },
+        {
+          name: '平均销量', type: 'line', xAxisIndex: 1,
+          data: top.map(function (it) { return it.avg_sales; }),
+          symbol: 'diamond', symbolSize: 8,
+          lineStyle: { width: 2, color: P.gold, type: 'dashed' },
+          itemStyle: { color: P.gold, borderColor: P.white, borderWidth: 1 },
+          emphasis: { focus: 'series' }
+        }
+      ]
+    };
+    var inst = Chart.init('kwBar', option, { emptyText: '当前筛选下暂无关键词数据' });
+    Chart.bindClick(inst, function (p) {
+      if (!p || p.dataIndex == null) return;
+      var name = top[p.dataIndex].name;
+      Store.set({ keyword: Store.filter.keyword === name ? null : name });
+    });
+  }
+
+  /* ---------- 明细表：关键词效率榜单 / 关键词命中商品 ---------- */
+  function renderTable(list, idSet) {
+    var sel = Store.filter.keyword;
+    var titleEl = document.getElementById('kwTableTitle');
+    var thead = document.getElementById('kwThead');
+    var tb = document.getElementById('kwTable');
+
+    if (sel) {
+      var pids = (KMAP[sel] || []).filter(function (pid) { return idSet[pid]; });
+      var prods = pids.map(function (pid) { return Store.byId[pid]; }).filter(Boolean)
+        .sort(function (a, b) { return b.sales - a.sales; });
+      titleEl.textContent = '关键词「' + sel + '」命中商品（' + prods.length + ' 款）';
+      thead.innerHTML = '<tr><th class="num">#</th><th>商品标题</th><th>品类</th><th>渠道</th><th class="num">售价</th><th class="num">销量(件)</th><th>价格带</th></tr>';
+      if (!prods.length) {
+        tb.innerHTML = '<tr><td colspan="7" class="tbl-empty">暂无命中商品</td></tr>';
+        return;
+      }
+      tb.innerHTML = prods.map(function (p, i) {
+        return '<tr>' +
+          '<td class="num">' + (i + 1) + '</td>' +
+          '<td class="cell-ellipsis" title="' + Chart.escapeHtml(p.name) + '">' + Chart.escapeHtml(p.name) + '</td>' +
+          '<td>' + Chart.escapeHtml(p.category) + '</td>' +
+          '<td>' + Chart.escapeHtml(p.channel) + '</td>' +
+          '<td class="num">' + Chart.fmtNum(p.price) + ' 元</td>' +
+          '<td class="num"><b>' + Chart.fmtNum(p.sales) + '</b></td>' +
+          '<td>' + Chart.escapeHtml(p.price_band) + ' 元</td></tr>';
+      }).join('');
+      return;
+    }
+
+    titleEl.textContent = '关键词效率明细 TOP30（词频 vs 平均销量）';
+    thead.innerHTML = '<tr><th>关键词</th><th>分组</th><th class="num">词频(次)</th><th class="num">命中款数</th><th class="num">平均销量(件)</th><th class="num">词频排名</th><th class="num">平均销量排名</th><th>效率标签</th></tr>';
+    var top = list.slice(0, 30);
+    if (!top.length) {
+      tb.innerHTML = '<tr><td colspan="8" class="tbl-empty">当前筛选下暂无关键词数据</td></tr>';
+      return;
+    }
+    var avgRanked = list.slice().sort(function (a, b) { return b.avg_sales - a.avg_sales; });
+    var avgRankMap = {};
+    avgRanked.forEach(function (it, i) { avgRankMap[it.name] = i + 1; });
+    var n = list.length;
+    tb.innerHTML = top.map(function (it, i) {
+      var rankFreq = i + 1;
+      var rankAvg = avgRankMap[it.name];
+      var tag = '—';
+      if (rankFreq <= 10 && rankAvg > n / 2) tag = '<span class="tag tag-red">高频低效</span>';
+      else if (rankAvg <= 10 && rankFreq > n / 2) tag = '<span class="tag tag-green">低频高效</span>';
+      return '<tr class="clickable" data-kw="' + Chart.escapeHtml(it.name) + '">' +
+        '<td><b>' + Chart.escapeHtml(it.name) + '</b></td>' +
+        '<td><span class="tag ' + (GROUP_TAG[it.group] || 'tag-muted') + '">' + Chart.escapeHtml(it.group) + '</span></td>' +
+        '<td class="num">' + it.value + '</td>' +
+        '<td class="num">' + it.hit_count + '</td>' +
+        '<td class="num"><b>' + Chart.fmtNum(it.avg_sales) + '</b></td>' +
+        '<td class="num">' + rankFreq + '</td>' +
+        '<td class="num">' + rankAvg + '</td>' +
+        '<td>' + tag + '</td></tr>';
+    }).join('');
+    tb.querySelectorAll('tr.clickable').forEach(function (tr) {
+      tr.addEventListener('click', function () {
+        var kw = tr.getAttribute('data-kw');
+        Store.set({ keyword: Store.filter.keyword === kw ? null : kw });
+      });
+    });
+  }
+
+  function apply() {
+    var empty = Store.filtered().length === 0;
+    Chart.setPageEmpty(empty);
+    if (empty) return;
+    var res = computeList();
+    renderCloud(res.list);
+    renderBar(res.list);
+    renderTable(res.list, res.idSet);
+  }
+
+  Chart.ready(function () {
+    Chart.animateIn();
+    document.getElementById('cloudLegend').innerHTML = Object.keys(GROUP_COLOR).map(function (g) {
+      return '<span class="lg"><i style="background:' + GROUP_COLOR[g] + '"></i>' + g + '</span>';
+    }).join('');
+    Store.onChange(apply);
+    apply();
+    var btn = document.getElementById('emptyReset');
+    if (btn) btn.addEventListener('click', function () { Store.reset(); });
   });
-  window.addEventListener('resize', () => { cloud.resize(); kwBar.resize(); });
+})();
 </script>
 {% endblock %}

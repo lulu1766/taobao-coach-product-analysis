@@ -17,10 +17,12 @@ if not exist venv (
     call venv\Scripts\activate.bat
 )
 
-if not exist db.sqlite3 (
-    echo [3/3] 初始化数据库并导入数据（352 条商品 + LSTM 预测结果）...
-    python manage.py migrate --noinput
+echo [3/3] 检查数据库 ...
+python manage.py migrate --noinput
+if not exist .db_ready (
+    echo       首次运行，导入数据（352 条商品 + LSTM 预测结果）...
     python manage.py loaddata coach_data
+    if not errorlevel 1 echo ready> .db_ready
 )
 
 echo.

@@ -3,106 +3,480 @@
 {% block page_title %}渠道分析{% endblock %}
 
 {% block content %}
+<div id="pageEmpty" class="empty-state" hidden>
+  <span class="empty-ico">∅</span>
+  <h4>暂无符合当前筛选条件的商品数据</h4>
+  <p>试试放宽品类 / 渠道 / 价格带条件</p>
+  <button class="btn-reset" id="emptyReset" type="button">重置筛选</button>
+</div>
+
 <div class="grid g-2">
-  <div class="card">
-    <h3>各渠道销量贡献</h3>
-    <div id="chSales" class="chart"></div>
-  </div>
-  <div class="card">
-    <h3>各渠道平均单品销量（动销效率）</h3>
-    <div id="chAvg" class="chart"></div>
-  </div>
+  <section class="card">
+    <header class="card-hd"><h3>各渠道销量贡献</h3></header>
+    <div id="chSales" class="chart is-loading" role="img" aria-label="各渠道销量贡献柱状图"></div>
+    <footer class="card-ft">口径：按渠道汇总销量，受品类 / 价格带筛选影响；点击柱体联动筛选该渠道。</footer>
+  </section>
+  <section class="card">
+    <header class="card-hd"><h3>各渠道平均单品销量（动销效率）</h3></header>
+    <div id="chAvg" class="chart is-loading" role="img" aria-label="各渠道平均单品销量柱状图"></div>
+    <footer class="card-ft" id="chAvgNote">口径：平均单品销量=渠道销量 / 渠道款数；虚线为大盘均值。</footer>
+  </section>
+</div>
+
+<div class="grid g-2">
+  <section class="card">
+    <header class="card-hd">
+      <h3>渠道动销效率气泡图</h3>
+      <div class="card-tools"><span class="tag tag-gold">x=款数 · y=平均销量 · 大小=总销量</span></div>
+    </header>
+    <div id="chBubble" class="chart tall is-loading" role="img" aria-label="渠道动销效率气泡图"></div>
+    <footer class="card-ft">口径：每个气泡为一个渠道；虚线将渠道划分为四类：<b>走量型</b>（款数多且单品效率高）、<b>精品型</b>（款数少但效率高）、<b>长尾型</b>（款数多但效率低）、<b>待观察</b>（款数与效率均偏低）；点击气泡联动筛选该渠道。</footer>
+  </section>
+  <section class="card">
+    <header class="card-hd">
+      <h3>渠道 → 价格带 → 品类 结构流向</h3>
+      <div class="card-tools">
+        <div class="seg" id="sankeySeg" role="group" aria-label="桑基图指标切换">
+          <button type="button" data-m="count" class="on">款数</button>
+          <button type="button" data-m="sales">销量</button>
+        </div>
+      </div>
+    </header>
+    <div id="chSankey" class="chart tall is-loading" role="img" aria-label="渠道价格带品类结构流向桑基图"></div>
+    <footer class="card-ft">口径：三级流向为 渠道 → 价格带 → 品类，可切换款数 / 销量；悬停高亮关联流向，点击节点联动筛选对应维度。</footer>
+  </section>
 </div>
 
 <div class="grid">
-  <div class="card">
-    <h3>渠道 × 价格带商品款数结构</h3>
-    <div id="stack" class="chart"></div>
-  </div>
+  <section class="card">
+    <header class="card-hd"><h3>渠道 × 价格带商品款数结构</h3></header>
+    <div id="stack" class="chart is-loading" role="img" aria-label="渠道与价格带商品款数堆叠柱状图"></div>
+    <footer class="card-ft">口径：堆叠柱=各渠道内不同价格带的商品款数，受品类筛选影响；点击柱体联动筛选对应渠道。</footer>
+  </section>
 </div>
 
-<div class="card">
-  <h3>渠道经营解读</h3>
-  <table>
-    <tr><th>渠道</th><th>商品款数</th><th>总销量(件)</th><th>平均单品销量(件)</th><th>平均售价(元)</th><th>角色定位</th></tr>
-    <tbody id="chTable"></tbody>
-  </table>
+<div class="grid">
+  <section class="card">
+    <header class="card-hd"><h3>渠道经营解读</h3></header>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>渠道</th><th class="num">商品款数</th><th class="num">总销量(件)</th><th class="num">平均单品销量(件)</th><th class="num">平均售价(元)</th><th>角色定位</th></tr></thead>
+        <tbody id="chTable"></tbody>
+      </table>
+    </div>
+    <footer class="card-ft">点击行可联动筛选对应渠道；平均单品销量下方标注相对大盘均值的倍数。</footer>
+  </section>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-  const D = {
-    names: {{ names|safe }}, counts: {{ counts|safe }}, sales: {{ sales|safe }},
-    avg: {{ avg|safe }}, avgPrice: {{ avg_price|safe }}
-  };
-  const roles = {
-    '官方奥莱': '爆款主阵地，以少胜多',
-    '平台自营': '第二增长极，香水引流',
-    '未知': '待识别第三方店铺',
-    '海外代购': '长尾分散，动销低',
-    '奥莱店': '折扣分销补充',
-    '专柜渠道': '少量高价标杆',
-    '官方旗舰': '品牌形象窗口'
-  };
-
-  const chSales = echarts.init(document.getElementById('chSales'));
-  chSales.setOption({
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-    grid: { left: 60, right: 20, top: 25, bottom: 55 },
-    xAxis: { type: 'category', data: D.names, axisLabel: { fontSize: 12 } },
-    yAxis: { type: 'value', axisLabel: { formatter: v => v>=10000 ? v/10000+'万' : v } },
-    series: [{
-      type: 'bar', data: D.sales, barWidth: '50%',
-      itemStyle: { borderRadius: [6,6,0,0],
-        color: new echarts.graphic.LinearGradient(0,0,0,1,
-          [{offset:0,color:'#7a1f2b'},{offset:1,color:'#d8a05a'}]) },
-      label: { show: true, position: 'top',
-        formatter: p => p.value>=10000 ? (p.value/10000).toFixed(1)+'万' : p.value }
-    }]
+(function () {
+  'use strict';
+  var P = PALETTE;
+  var FILTERS = Store.options;
+  var CHANNELS = FILTERS.channel;
+  var BANDS = FILTERS.band;
+  var ROLES = {{ roles_json|safe }};
+  var CHANNEL_COLORS = {};
+  CHANNELS.forEach(function (c, i) {
+    CHANNEL_COLORS[c] = SERIES_COLORS[i % SERIES_COLORS.length];
   });
+  var sankeyMetric = 'count';
 
-  const chAvg = echarts.init(document.getElementById('chAvg'));
-  chAvg.setOption({
-    tooltip: { trigger: 'axis' },
-    grid: { left: 60, right: 20, top: 25, bottom: 55 },
-    xAxis: { type: 'category', data: D.names, axisLabel: { fontSize: 12 } },
-    yAxis: { type: 'value' },
-    series: [{
-      type: 'bar', data: D.avg, barWidth: '50%',
-      itemStyle: { borderRadius: [6,6,0,0],
-        color: new echarts.graphic.LinearGradient(0,0,0,1,
-          [{offset:0,color:'#2f9e6e'},{offset:1,color:'#a8dcc4'}]) },
-      label: { show: true, position: 'top' }
-    }],
-    graphic: [{
-      type: 'text', right: 20, top: 6, style: {
-        text: '官方奥莱单品效率约为大盘 7 倍', fill: '#7a1f2b', fontSize: 12, fontWeight: 600 }
-    }]
-  });
+  function channelAgg(base) {
+    var m = {};
+    base.forEach(function (p) {
+      var a = m[p.channel] || (m[p.channel] = { cnt: 0, sales: 0, priceSum: 0 });
+      a.cnt += 1;
+      a.sales += p.sales;
+      a.priceSum += p.price;
+    });
+    Object.keys(m).forEach(function (ch) {
+      var a = m[ch];
+      a.avg = Math.round(a.sales / a.cnt);
+      a.avgPrice = Math.round(a.priceSum / a.cnt);
+    });
+    return m;
+  }
 
-  const stackData = {{ stack_data|safe }};
-  const colors = ['#7a1f2b','#c56b5a','#e08a3c','#c5a880','#3b6fb6'];
-  const stack = echarts.init(document.getElementById('stack'));
-  stack.setOption({
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-    legend: { data: stackData.bands, top: 0 },
-    grid: { left: 60, right: 20, top: 40, bottom: 40 },
-    color: colors,
-    xAxis: { type: 'category', data: stackData.names },
-    yAxis: { type: 'value', name: '款数' },
-    series: stackData.series.map(s => ({
-      name: s.name, type: 'bar', stack: 'total', data: s.data,
-      emphasis: { focus: 'series' }
-    }))
-  });
+  function sumAgg(m) {
+    var cnt = 0, sales = 0;
+    Object.keys(m).forEach(function (k) { cnt += m[k].cnt; sales += m[k].sales; });
+    return { cnt: cnt, sales: sales, avg: cnt ? Math.round(sales / cnt) : 0 };
+  }
 
-  const tb = document.getElementById('chTable');
-  D.names.forEach((n, i) => {
-    tb.innerHTML += `<tr><td><span class="tag tag-gold">${n}</span></td><td>${D.counts[i]}</td>
-      <td>${D.sales[i].toLocaleString()}</td><td><b>${D.avg[i]}</b></td>
-      <td>${D.avgPrice[i]}</td><td>${roles[n] || '—'}</td></tr>`;
+  /* ---------- 渠道销量柱 ---------- */
+  function renderSales() {
+    var base = Store.query({ ignore: ['channel', 'keyword'] });
+    var m = channelAgg(base);
+    var rows = CHANNELS.filter(function (ch) { return m[ch]; }).map(function (ch) {
+      return { ch: ch, cnt: m[ch].cnt, sales: m[ch].sales };
+    }).sort(function (a, b) { return b.sales - a.sales; });
+    if (!rows.length) {
+      Chart.init('chSales', { series: [] }, { emptyText: '当前筛选下暂无销量数据' });
+      Chart.bindClick(null, null);
+      return;
+    }
+    var total = rows.reduce(function (a, r) { return a + r.sales; }, 0);
+    var sel = Store.filter.channel;
+    var option = {
+      tooltip: {
+        trigger: 'axis', axisPointer: { type: 'shadow' },
+        formatter: function (params) {
+          var r = rows[params[0].dataIndex];
+          return '<b>' + Chart.escapeHtml(r.ch) + '</b><br/>销量：' + Chart.fmtNum(r.sales) +
+            ' 件<br/>占比：' + (total ? (r.sales / total * 100).toFixed(1) : '0.0') + '%<br/>款数：' + r.cnt + ' 款';
+        }
+      },
+      grid: { left: 12, right: 16, top: 36, bottom: 8 },
+      xAxis: Chart.categoryAxis(rows.map(function (r) { return r.ch; }), { axisLabel: { interval: 0, fontSize: 11 } }),
+      yAxis: Chart.valueAxis({ axisLabel: { formatter: function (v) { return Chart.fmtWan(v); } } }),
+      series: [{
+        name: '销量(件)', type: 'bar', barWidth: '46%',
+        data: rows.map(function (r) {
+          return {
+            value: r.sales,
+            itemStyle: {
+              borderRadius: [6, 6, 0, 0],
+              color: Chart.grad(P.wineSoft, P.goldSoft),
+              opacity: sel && sel !== r.ch ? 0.3 : 1
+            }
+          };
+        }),
+        label: { show: true, position: 'top', color: P.text, fontSize: 11, formatter: function (p) { return Chart.fmtWan(p.value); } },
+        emphasis: { focus: 'series' }
+      }]
+    };
+    var inst = Chart.init('chSales', option, { emptyText: '当前筛选下暂无销量数据' });
+    Chart.bindClick(inst, function (p) {
+      if (!p || !p.name) return;
+      Store.set({ channel: Store.filter.channel === p.name ? null : p.name });
+    });
+  }
+
+  /* ---------- 平均单品销量 ---------- */
+  function renderAvg() {
+    var base = Store.query({ ignore: ['channel', 'keyword'] });
+    var m = channelAgg(base);
+    var overall = sumAgg(m);
+    var rows = CHANNELS.filter(function (ch) { return m[ch]; }).map(function (ch) {
+      return { ch: ch, avg: m[ch].avg, cnt: m[ch].cnt };
+    }).sort(function (a, b) { return b.avg - a.avg; });
+    if (!rows.length) {
+      Chart.init('chAvg', { series: [] }, { emptyText: '当前筛选下暂无销量数据' });
+      Chart.bindClick(null, null);
+      return;
+    }
+    var sel = Store.filter.channel;
+    var option = {
+      tooltip: {
+        trigger: 'axis', axisPointer: { type: 'shadow' },
+        formatter: function (params) {
+          var r = rows[params[0].dataIndex];
+          var ratio = overall.avg ? (r.avg / overall.avg).toFixed(1) : '0.0';
+          return '<b>' + Chart.escapeHtml(r.ch) + '</b><br/>平均单品销量：' + Chart.fmtNum(r.avg) +
+            ' 件/款<br/>大盘均值：' + Chart.fmtNum(overall.avg) + ' 件/款<br/>相对大盘：×' + ratio;
+        }
+      },
+      grid: { left: 12, right: 16, top: 36, bottom: 8 },
+      xAxis: Chart.categoryAxis(rows.map(function (r) { return r.ch; }), { axisLabel: { interval: 0, fontSize: 11 } }),
+      yAxis: Chart.valueAxis({}),
+      series: [{
+        name: '平均单品销量(件)', type: 'bar', barWidth: '46%',
+        data: rows.map(function (r) {
+          return {
+            value: r.avg,
+            itemStyle: {
+              borderRadius: [6, 6, 0, 0],
+              color: Chart.grad(P.blue, P.blueLight),
+              opacity: sel && sel !== r.ch ? 0.3 : 1
+            }
+          };
+        }),
+        label: { show: true, position: 'top', color: P.text, fontSize: 11 },
+        markLine: {
+          silent: true, symbol: 'none',
+          lineStyle: { color: P.wine, type: 'dashed', width: 1.5 },
+          label: { formatter: '大盘均值 ' + Chart.fmtNum(overall.avg), color: P.wine, fontSize: 11, position: 'insideEndTop' },
+          data: [{ yAxis: overall.avg }]
+        },
+        emphasis: { focus: 'series' }
+      }]
+    };
+    var inst = Chart.init('chAvg', option, { emptyText: '当前筛选下暂无销量数据' });
+    Chart.bindClick(inst, function (p) {
+      if (!p || !p.name) return;
+      Store.set({ channel: Store.filter.channel === p.name ? null : p.name });
+    });
+    var top = rows[0];
+    var ratio = overall.avg ? (top.avg / overall.avg).toFixed(1) : '0.0';
+    document.getElementById('chAvgNote').innerHTML =
+      '口径：平均单品销量=渠道销量 / 渠道款数；虚线为大盘均值 <b>' + Chart.fmtNum(overall.avg) +
+      '</b> 件/款；「' + Chart.escapeHtml(top.ch) + '」单品效率约为大盘 <b>' + ratio + ' 倍</b>。';
+  }
+
+  /* ---------- 气泡图 ---------- */
+  function renderBubble() {
+    var base = Store.query({ ignore: ['channel', 'keyword'] });
+    var m = channelAgg(base);
+    var overall = sumAgg(m);
+    var rows = CHANNELS.filter(function (ch) { return m[ch]; }).map(function (ch) {
+      return { ch: ch, cnt: m[ch].cnt, sales: m[ch].sales, avg: m[ch].avg };
+    });
+    if (!rows.length) {
+      Chart.init('chBubble', { series: [] }, { emptyText: '当前筛选下暂无商品数据' });
+      Chart.bindClick(null, null);
+      return;
+    }
+    var avgCount = overall.cnt / rows.length;
+    var sel = Store.filter.channel;
+    var series = rows.map(function (r, i) {
+      return {
+        name: r.ch, type: 'scatter',
+        data: [{
+          value: [r.cnt, r.avg, r.sales], name: r.ch,
+          itemStyle: { opacity: sel && sel !== r.ch ? 0.22 : 0.82 }
+        }],
+        symbolSize: function (v) { return Math.max(14, Math.min(48, Math.sqrt(v[2]) / 3.0)); },
+        itemStyle: { color: CHANNEL_COLORS[r.ch] || P.wine, borderColor: P.white, borderWidth: 1.5 },
+        label: { show: true, position: 'top', fontSize: 11, color: P.text, formatter: function (p) { return p.name; } },
+        emphasis: { focus: 'series', itemStyle: { opacity: 1 } }
+      };
+    });
+    if (series.length) {
+      series[0].markLine = {
+        silent: true, symbol: 'none',
+        lineStyle: { color: P.muted, type: 'dashed', width: 1 },
+        label: { color: P.muted, fontSize: 10 },
+        data: [
+          { xAxis: avgCount, label: { formatter: '平均款数 ' + avgCount.toFixed(1), position: 'insideEndTop' } },
+          { yAxis: overall.avg, label: { formatter: '大盘平均单品销量 ' + Chart.fmtNum(overall.avg), position: 'insideEndTop' } }
+        ]
+      };
+    }
+    var option = {
+      tooltip: {
+        trigger: 'item',
+        formatter: function (p) {
+          var v = p.value;
+          var pos;
+          if (v[0] >= avgCount && v[1] >= overall.avg) pos = '走量型：款数多且单品效率高';
+          else if (v[0] < avgCount && v[1] >= overall.avg) pos = '精品型：款数少但单品效率高';
+          else if (v[0] >= avgCount && v[1] < overall.avg) pos = '长尾型：款数多但单品效率低';
+          else pos = '待观察：款数与效率均偏低';
+          return '<b>' + Chart.escapeHtml(p.seriesName) + '</b><br/>' +
+            '款数：' + v[0] + ' 款<br/>' +
+            '平均单品销量：' + Chart.fmtNum(v[1]) + ' 件/款<br/>' +
+            '总销量：' + Chart.fmtNum(v[2]) + ' 件<br/>' +
+            '定位：' + pos;
+        }
+      },
+      legend: { top: 0, type: 'scroll', itemWidth: 10, itemHeight: 10 },
+      grid: { left: 16, right: 24, top: 48, bottom: 12 },
+      xAxis: Chart.valueAxis({ name: '款数', nameLocation: 'middle', nameGap: 26, minInterval: 1 }),
+      yAxis: Chart.valueAxis({ name: '平均单品销量(件)', nameTextStyle: { color: P.muted, fontSize: 11 } }),
+      series: series
+    };
+    var inst = Chart.init('chBubble', option, { emptyText: '当前筛选下暂无商品数据' });
+    Chart.bindClick(inst, function (p) {
+      if (!p || !p.seriesName) return;
+      Store.set({ channel: Store.filter.channel === p.seriesName ? null : p.seriesName });
+    });
+  }
+
+  /* ---------- 渠道 × 价格带堆叠 ---------- */
+  function renderStack() {
+    var base = Store.query({ ignore: ['channel', 'band', 'keyword'] });
+    var cells = {};
+    base.forEach(function (p) {
+      var k = p.channel + '|' + p.price_band;
+      cells[k] = (cells[k] || 0) + 1;
+    });
+    var chs = CHANNELS.filter(function (ch) { return base.some(function (p) { return p.channel === ch; }); });
+    if (!chs.length) {
+      Chart.init('stack', { series: [] }, { emptyText: '当前筛选下暂无商品数据' });
+      Chart.bindClick(null, null);
+      return;
+    }
+    var selBand = Store.filter.band;
+    var series = BANDS.map(function (b) {
+      return {
+        name: b, type: 'bar', stack: 'total', barMaxWidth: 46,
+        data: chs.map(function (ch) { return cells[ch + '|' + b] || 0; }),
+        itemStyle: {
+          color: BAND_COLOR[b] || P.muted,
+          opacity: selBand && selBand !== b ? 0.25 : 1,
+          borderColor: P.white, borderWidth: 1
+        },
+        emphasis: { focus: 'series' }
+      };
+    }).filter(function (s) { return s.data.some(function (v) { return v > 0; }); });
+    var option = {
+      tooltip: {
+        trigger: 'axis', axisPointer: { type: 'shadow' },
+        formatter: function (params) {
+          var total = 0;
+          params.forEach(function (p) { total += p.value || 0; });
+          var html = '<b>' + Chart.escapeHtml(params[0].name) + ' · 共 ' + total + ' 款</b>';
+          params.forEach(function (p) {
+            if (!p.value) return;
+            html += '<br/>' + p.marker + p.seriesName + ' 元：' + p.value + ' 款（' +
+              (total ? (p.value / total * 100).toFixed(1) : '0.0') + '%）';
+          });
+          return html;
+        }
+      },
+      legend: { top: 0, type: 'scroll' },
+      grid: { left: 12, right: 16, top: 46, bottom: 8 },
+      xAxis: Chart.categoryAxis(chs, { axisLabel: { interval: 0, fontSize: 11 } }),
+      yAxis: Chart.valueAxis({ name: '款数', minInterval: 1 }),
+      series: series
+    };
+    var inst = Chart.init('stack', option, { emptyText: '当前筛选下暂无商品数据' });
+    Chart.bindClick(inst, function (p) {
+      if (!p || !p.name) return;
+      Store.set({ channel: Store.filter.channel === p.name ? null : p.name });
+    });
+  }
+
+  /* ---------- 桑基图 ---------- */
+  function renderSankey() {
+    var base = Store.query({ ignore: ['channel', 'category', 'keyword'] });
+    if (!base.length) {
+      Chart.init('chSankey', { series: [] }, { emptyText: '当前筛选下暂无结构数据' });
+      Chart.bindClick(null, null);
+      return;
+    }
+    function w(p) { return sankeyMetric === 'count' ? 1 : p.sales; }
+    var cb = {}, bc = {}, nodeMeta = {};
+    base.forEach(function (p) {
+      var k1 = p.channel + '|' + p.price_band;
+      var k2 = p.price_band + '|' + p.category;
+      cb[k1] = (cb[k1] || 0) + w(p);
+      bc[k2] = (bc[k2] || 0) + w(p);
+      nodeMeta['渠道:' + p.channel] = { depth: 0, color: CHANNEL_COLORS[p.channel] || P.wine };
+      nodeMeta['价格带:' + p.price_band] = { depth: 1, color: BAND_COLOR[p.price_band] || P.muted };
+      nodeMeta['品类:' + p.category] = { depth: 2, color: CATEGORY_COLOR[p.category] || P.muted };
+    });
+    var nodes = Object.keys(nodeMeta).map(function (name) {
+      var depth = nodeMeta[name].depth;
+      return {
+        name: name, depth: depth,
+        label: { position: depth === 0 ? 'left' : 'right' },
+        itemStyle: { color: nodeMeta[name].color, borderColor: P.white, borderWidth: 1 }
+      };
+    });
+    var links = [];
+    Object.keys(cb).forEach(function (k) {
+      if (cb[k] <= 0) return;
+      var parts = k.split('|');
+      links.push({ source: '渠道:' + parts[0], target: '价格带:' + parts[1], value: cb[k] });
+    });
+    Object.keys(bc).forEach(function (k) {
+      if (bc[k] <= 0) return;
+      var parts = k.split('|');
+      links.push({ source: '价格带:' + parts[0], target: '品类:' + parts[1], value: bc[k] });
+    });
+    var unit = sankeyMetric === 'count' ? ' 款' : ' 件';
+    var option = {
+      tooltip: {
+        trigger: 'item', triggerOn: 'mousemove',
+        formatter: function (p) {
+          function short(n) { return String(n).replace(/^[^:]+:/, ''); }
+          if (p.dataType === 'edge') {
+            return '<b>' + Chart.escapeHtml(short(p.data.source)) + ' → ' + Chart.escapeHtml(short(p.data.target)) + '</b><br/>' +
+              (sankeyMetric === 'count' ? '款数' : '销量') + '：' + Chart.fmtNum(p.data.value) + unit;
+          }
+          return '<b>' + Chart.escapeHtml(short(p.name)) + '</b>';
+        }
+      },
+      series: [{
+        name: '渠道结构流向', type: 'sankey',
+        left: 92, right: 96, top: 10, bottom: 10,
+        nodeWidth: 14, nodeGap: 6, layoutIterations: 32, draggable: false,
+        emphasis: { focus: 'adjacency' },
+        lineStyle: { color: 'gradient', opacity: 0.35, curveness: 0.5 },
+        label: {
+          color: P.text, fontSize: 11,
+          formatter: function (p) { return String(p.name).replace(/^[^:]+:/, ''); }
+        },
+        data: nodes, links: links
+      }]
+    };
+    var inst = Chart.init('chSankey', option, { emptyText: '当前筛选下暂无结构数据' });
+    Chart.bindClick(inst, function (p) {
+      if (!p || !p.data || !p.data.name || p.dataType === 'edge') return;
+      var raw = String(p.data.name);
+      var idx = raw.indexOf(':');
+      var type = raw.slice(0, idx), name = raw.slice(idx + 1);
+      if (type === '渠道') Store.set({ channel: Store.filter.channel === name ? null : name });
+      else if (type === '价格带') Store.set({ band: Store.filter.band === name ? null : name });
+      else if (type === '品类') Store.set({ category: Store.filter.category === name ? null : name });
+    });
+  }
+
+  /* ---------- 渠道经营解读表 ---------- */
+  function renderTable() {
+    var base = Store.query({ ignore: ['channel', 'keyword'] });
+    var m = channelAgg(base);
+    var overall = sumAgg(m);
+    var rows = CHANNELS.filter(function (ch) { return m[ch]; }).map(function (ch) {
+      return { ch: ch, cnt: m[ch].cnt, sales: m[ch].sales, avg: m[ch].avg, avgPrice: m[ch].avgPrice };
+    }).sort(function (a, b) { return b.sales - a.sales; });
+    var tb = document.getElementById('chTable');
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="6" class="tbl-empty">暂无该分组数据</td></tr>';
+      return;
+    }
+    tb.innerHTML = rows.map(function (r) {
+      var ratio = overall.avg ? (r.avg / overall.avg).toFixed(1) : '0.0';
+      return '<tr class="clickable' + (Store.filter.channel === r.ch ? ' on' : '') + '" data-ch="' + Chart.escapeHtml(r.ch) + '">' +
+        '<td><span class="tag tag-gold">' + Chart.escapeHtml(r.ch) + '</span></td>' +
+        '<td class="num">' + r.cnt + '</td>' +
+        '<td class="num">' + Chart.fmtNum(r.sales) + '</td>' +
+        '<td class="num"><b>' + Chart.fmtNum(r.avg) + '</b><div style="font-size:11px;color:var(--muted)">大盘 ×' + ratio + '</div></td>' +
+        '<td class="num">' + Chart.fmtNum(r.avgPrice) + '</td>' +
+        '<td>' + Chart.escapeHtml(ROLES[r.ch] || '—') + '</td></tr>';
+    }).join('');
+    tb.querySelectorAll('tr.clickable').forEach(function (tr) {
+      tr.addEventListener('click', function () {
+        var ch = tr.getAttribute('data-ch');
+        Store.set({ channel: Store.filter.channel === ch ? null : ch });
+      });
+    });
+  }
+
+  function apply() {
+    var empty = Store.filtered().length === 0;
+    Chart.setPageEmpty(empty);
+    if (empty) return;
+    renderSales();
+    renderAvg();
+    renderBubble();
+    renderStack();
+    renderSankey();
+    renderTable();
+  }
+
+  Chart.ready(function () {
+    Chart.animateIn();
+    Store.onChange(apply);
+    apply();
+    var seg = document.getElementById('sankeySeg');
+    if (seg) {
+      seg.querySelectorAll('button').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (sankeyMetric === btn.getAttribute('data-m')) return;
+          sankeyMetric = btn.getAttribute('data-m');
+          seg.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b === btn); });
+          renderSankey();
+        });
+      });
+    }
+    var btn = document.getElementById('emptyReset');
+    if (btn) btn.addEventListener('click', function () { Store.reset(); });
   });
-  window.addEventListener('resize', () => { chSales.resize(); chAvg.resize(); stack.resize(); });
+})();
 </script>
 {% endblock %}
