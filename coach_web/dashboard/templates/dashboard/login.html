@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>登录 - Coach 商品数据分析系统</title>
-  <link rel="stylesheet" href="{% static 'dashboard/css/dashboard.css' %}?v=7">
+  <link rel="stylesheet" href="{% static 'dashboard/css/dashboard.css' %}?v=8">
 </head>
 <body class="auth-body">
 <div class="auth-wrap">
@@ -20,6 +20,10 @@
     <h2>账号登录</h2>
     <p class="auth-sub">登录后查看数据看板、导入月度数据</p>
 
+    {% if demo_mode %}
+    <div class="demo-tip" role="note">演示模式已开启：输入任意账号与密码即可进入。</div>
+    {% endif %}
+
     {% if messages %}
     <div class="messages" role="alert">
       {% for m in messages %}<div class="message {{ m.tags }}">{{ m }}</div>{% endfor %}
@@ -31,16 +35,17 @@
       <input type="hidden" name="next" value="{{ next }}">
       <div class="form-field">
         <label for="id_username">账号</label>
-        <input class="form-input" id="id_username" name="username" type="text" autocomplete="username" placeholder="请输入账号" required autofocus>
+        <input class="form-input" id="id_username" name="username" type="text" autocomplete="username" placeholder="请输入账号" {% if not demo_mode %}required {% endif %}autofocus>
       </div>
       <div class="form-field">
         <label for="id_password">密码</label>
-        <input class="form-input" id="id_password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required>
+        <input class="form-input" id="id_password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" {% if not demo_mode %}required{% endif %}>
       </div>
       <button class="btn-primary btn-block" type="submit">登录</button>
     </form>
-    <p class="auth-foot">账号由管理员统一分配，如需开通或重置请联系管理员。</p>
+    <p class="auth-foot">{% if demo_mode %}演示模式：任意账号密码均可进入，数据仅供展示。{% else %}账号由管理员统一分配，如需开通或重置请联系管理员。{% endif %}</p>
   </div>
 </div>
 </body>
 </html>
+

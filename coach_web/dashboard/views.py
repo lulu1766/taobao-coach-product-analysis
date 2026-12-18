@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from datetime import date
 
 import jieba
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, get_user_model, login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
@@ -75,11 +76,36 @@ def _safe_next(request, next_url):
     return reverse('index')
 
 
+DEMO_USERNAME = 'demo_guest'
+
+
+def _demo_login(request):
+    """演示模式：任意账号密码都登录到同一个演示账号，输入内容仅作为显示名。"""
+    raw = (request.POST.get('username') or '').strip()
+    display = re.sub(r'[\x00-\x1f\x7f]', '', raw)[:30].strip() or '演示用户'
+    user, created = User.objects.get_or_create(
+        username=DEMO_USERNAME,
+        defaults={'is_active': True, 'is_staff': False, 'is_superuser': False},
+    )
+    if created:
+        user.set_unusable_password()
+        user.save(update_fields=['password'])
+    elif not user.is_active:
+        user.is_active = True
+        user.save(update_fields=['is_active'])
+    login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+    request.session['demo_display_name'] = display
+    return user
+
+
 def login_view(request):
     next_url = request.POST.get('next') or request.GET.get('next') or ''
     if request.user.is_authenticated:
         return redirect(_safe_next(request, next_url))
     if request.method == 'POST':
+        if settings.DEMO_MODE:
+            _demo_login(request)
+            return redirect(_safe_next(request, next_url))
         username = request.POST.get('username', '').strip()
         password = request.POST.get('password', '')
         if not username or not password:
@@ -114,7 +140,7 @@ def profile_view(request):
     return render(request, 'dashboard/profile.html', {
         'active': 'profile',
         'profile_user': user,
-        'display_name': user.first_name or user.username,
+        'display_name': request.session.get('demo_display_name') or user.first_name or user.username,
         'role': role,
     })
 
@@ -122,6 +148,9 @@ def profile_view(request):
 @login_required
 def password_change_view(request):
     user = request.user
+    if settings.DEMO_MODE and user.username == DEMO_USERNAME:
+        messages.info(request, '演示模式下任意账号密码均可直接进入，无需修改密码')
+        return redirect('profile')
     if request.method == 'POST':
         old = request.POST.get('old_password', '')
         new = request.POST.get('new_password', '')

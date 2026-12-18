@@ -499,6 +499,11 @@ a:focus-visible, button:focus-visible, select:focus-visible,
 }
 .auth-card h2 { font-size: 20px; color: var(--ink); margin-bottom: 6px; }
 .auth-card .auth-sub { font-size: 13px; color: var(--muted); margin-bottom: 24px; }
+.demo-tip {
+  margin: -10px 0 18px; padding: 9px 12px; border-radius: 8px;
+  font-size: 12px; line-height: 1.6; color: var(--wine);
+  background: rgba(197, 168, 128, .14); border: 1px solid var(--gold-line);
+}
 .auth-foot { margin-top: 16px; font-size: 13px; color: var(--muted); text-align: center; }
 .auth-foot a { color: var(--wine); text-decoration: none; }
 

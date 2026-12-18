@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Coach 商品数据分析系统{% endblock %}</title>
-  <link rel="stylesheet" href="{% static 'dashboard/css/dashboard.css' %}?v=7">
+  <link rel="stylesheet" href="{% static 'dashboard/css/dashboard.css' %}?v=8">
   <script src="{% static 'dashboard/js/echarts.min.js' %}"></script>
   <script src="{% static 'dashboard/js/theme.js' %}?v=4"></script>
   <script src="{% static 'dashboard/js/chart.js' %}?v=4"></script>
@@ -60,13 +60,13 @@
         {% if user.is_authenticated %}
         <details class="user-menu-wrap">
           <summary class="user-trigger" aria-label="账号菜单">
-            <span class="user-avatar" aria-hidden="true">{{ user.username|slice:":1"|upper }}</span>
-            <span class="user-name">{{ user.username }}</span>
+            <span class="user-avatar" aria-hidden="true">{{ request.session.demo_display_name|default:user.username|slice:":1"|upper }}</span>
+            <span class="user-name">{{ request.session.demo_display_name|default:user.username }}</span>
             <span class="user-caret" aria-hidden="true">▾</span>
           </summary>
           <div class="user-menu">
             <a href="{% url 'profile' %}">个人资料</a>
-            <a href="{% url 'password_change' %}">修改密码</a>
+            {% if not demo_mode %}<a href="{% url 'password_change' %}">修改密码</a>{% endif %}
             <form method="post" action="{% url 'logout' %}">
               {% csrf_token %}
               <button type="submit" class="user-menu-btn">退出登录</button>
@@ -173,3 +173,4 @@
 {% block scripts %}{% endblock %}
 </body>
 </html>
+

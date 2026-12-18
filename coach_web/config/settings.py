@@ -10,6 +10,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.environ.get('SECRET_KEY', 'coach-analysis-django-lstm-echarts-demo-secret-key')
 DEBUG = os.environ.get('DEBUG', 'False') == 'True'
+# 演示模式：任意账号密码均可进入（默认开启，便于演示；正式使用请设置 DEMO_MODE=0 关闭）
+DEMO_MODE = os.environ.get('DEMO_MODE', '1').lower() not in ('0', 'false', 'no', 'off')
 
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get('ALLOWED_HOSTS', '127.0.0.1,localhost').split(',') if h.strip()]
 # Railway 会自动注入公网域名，避免忘记配置 ALLOWED_HOSTS 导致 400
@@ -61,6 +63,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'dashboard.context_processors.demo_mode',
             ],
         },
     },

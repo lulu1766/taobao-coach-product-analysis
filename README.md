@@ -73,6 +73,9 @@ bash run.sh        # 自动建虚拟环境、装依赖、初始化并启动
 > 账号说明：系统不开放公开注册，首次使用需在 `coach_web` 目录创建管理员账号：
 > `python manage.py createsuperuser`（按提示输入用户名和密码），再用该账号登录看板与数据导入页。
 > 登录后可在右上角账号菜单进入个人中心、修改密码或退出登录；管理员也可在 `/admin/` 继续创建其他账号。
+>
+> 演示模式：默认开启（`DEMO_MODE=1`），登录页输入任意账号密码即可进入，输入的用户名会作为右上角显示名；
+> 该模式不校验密码，正式使用前请设置环境变量 `DEMO_MODE=0` 关闭。
 
 手动方式（效果相同）：
 
@@ -117,6 +120,7 @@ python manage.py runserver
 | `SECRET_KEY` | 随机长字符串，生产环境务必设置 |
 | `ALLOWED_HOSTS` | 自定义域名时填写；仅用 Railway 域名可留空（自动读取 `RAILWAY_PUBLIC_DOMAIN`） |
 | `DJANGO_SUPERUSER_USERNAME` / `DJANGO_SUPERUSER_PASSWORD` / `DJANGO_SUPERUSER_EMAIL` | 首次启动且库中无账号时自动创建的管理员；默认 `lx` / `123456`，登录后请立即在「个人中心 → 修改密码」中更换 |
+| `DEMO_MODE` | 演示模式开关，默认开启（`1`）：任意账号密码均可进入，输入内容仅作为顶部显示名；正式使用请设为 `0` |
 | `DB_PATH` | 可选，SQLite 文件路径；挂载 Volume 时指向持久化目录（如 `/data/db.sqlite3`） |
 
 启动时会做一次幂等自检：执行数据库迁移、空库时导入 fixture、无账号时创建管理员，已存在的数据不会被覆盖。
