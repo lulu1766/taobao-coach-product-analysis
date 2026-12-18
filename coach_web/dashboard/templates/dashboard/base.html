@@ -5,10 +5,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Coach 商品数据分析系统{% endblock %}</title>
-  <link rel="stylesheet" href="{% static 'dashboard/css/dashboard.css' %}">
+  <link rel="stylesheet" href="{% static 'dashboard/css/dashboard.css' %}?v=7">
   <script src="{% static 'dashboard/js/echarts.min.js' %}"></script>
-  <script src="{% static 'dashboard/js/theme.js' %}"></script>
-  <script src="{% static 'dashboard/js/chart.js' %}"></script>
+  <script src="{% static 'dashboard/js/theme.js' %}?v=4"></script>
+  <script src="{% static 'dashboard/js/chart.js' %}?v=4"></script>
   {% block head_extra %}{% endblock %}
 </head>
 <body>
@@ -23,21 +23,24 @@
       </div>
     </div>
     <nav class="menu" aria-label="主导航">
-      <a href="{% url 'index' %}" class="menu-item {% if active == 'index' %}on{% endif %}">
+      <a href="{% url 'index' %}{% if current_batch %}?batch={{ current_batch }}{% endif %}" class="menu-item {% if active == 'index' %}on{% endif %}">
         <span class="ico">⌂</span> 数据总览
       </a>
       <div class="menu-group">数据分析</div>
-      <a href="{% url 'price' %}" class="menu-item {% if active == 'price' %}on{% endif %}">
+      <a href="{% url 'price' %}{% if current_batch %}?batch={{ current_batch }}{% endif %}" class="menu-item {% if active == 'price' %}on{% endif %}">
         <span class="ico">¥</span> 价格分析
       </a>
-      <a href="{% url 'category' %}" class="menu-item {% if active == 'category' %}on{% endif %}">
+      <a href="{% url 'category' %}{% if current_batch %}?batch={{ current_batch }}{% endif %}" class="menu-item {% if active == 'category' %}on{% endif %}">
         <span class="ico">▦</span> 品类分析
       </a>
-      <a href="{% url 'channel' %}" class="menu-item {% if active == 'channel' %}on{% endif %}">
+      <a href="{% url 'channel' %}{% if current_batch %}?batch={{ current_batch }}{% endif %}" class="menu-item {% if active == 'channel' %}on{% endif %}">
         <span class="ico">⛁</span> 渠道分析
       </a>
-      <a href="{% url 'wordcloud' %}" class="menu-item {% if active == 'wordcloud' %}on{% endif %}">
+      <a href="{% url 'wordcloud' %}{% if current_batch %}?batch={{ current_batch }}{% endif %}" class="menu-item {% if active == 'wordcloud' %}on{% endif %}">
         <span class="ico">☁</span> 商品词云
+      </a>
+      <a href="{% url 'import' %}" class="menu-item {% if active == 'import' %}on{% endif %}">
+        <span class="ico">⇪</span> 数据导入
       </a>
       <div class="menu-group">智能预测</div>
       <a href="{% url 'forecast' %}" class="menu-item {% if active == 'forecast' %}on{% endif %}">
@@ -54,13 +57,41 @@
       <button class="menu-toggle" id="menuToggle" type="button" aria-label="展开导航" aria-controls="sidebar" aria-expanded="false">☰</button>
       <div class="page-title">{% block page_title %}{% endblock %}</div>
       <div class="user-box">
-        <span class="dot"></span> 数据分析师
+        {% if user.is_authenticated %}
+        <details class="user-menu-wrap">
+          <summary class="user-trigger" aria-label="账号菜单">
+            <span class="user-avatar" aria-hidden="true">{{ user.username|slice:":1"|upper }}</span>
+            <span class="user-name">{{ user.username }}</span>
+            <span class="user-caret" aria-hidden="true">▾</span>
+          </summary>
+          <div class="user-menu">
+            <a href="{% url 'profile' %}">个人资料</a>
+            <a href="{% url 'password_change' %}">修改密码</a>
+            <form method="post" action="{% url 'logout' %}">
+              {% csrf_token %}
+              <button type="submit" class="user-menu-btn">退出登录</button>
+            </form>
+          </div>
+        </details>
+        {% else %}
+        <a href="{% url 'login' %}">登录</a>
+        {% endif %}
       </div>
     </header>
 
     {% if show_filters %}
     <div class="filter-bar" id="filterBar" role="region" aria-label="全局筛选">
       <div class="filter-controls">
+        {% if batch_months %}
+        <label class="filter-item">
+          <span>批次</span>
+          <select id="batchSelect" aria-label="按批次切换">
+            {% for m in batch_months %}
+            <option value="{{ m }}" {% if m == current_batch %}selected{% endif %}>{{ m }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        {% endif %}
         <label class="filter-item">
           <span>品类</span>
           <select id="fCategory" aria-label="按品类筛选"></select>
@@ -83,6 +114,11 @@
     {% endif %}
 
     <main class="content" id="content">
+      {% if messages %}
+      <div class="messages" role="status" aria-live="polite">
+        {% for m in messages %}<div class="message {{ m.tags }}">{{ m }}</div>{% endfor %}
+      </div>
+      {% endif %}
       {% block content %}{% endblock %}
     </main>
   </div>
@@ -93,8 +129,21 @@
   window.COACH_FILTERS = {{ filters_json|default:"{}"|safe }};
   window.COACH_META = {{ meta_json|default:"{}"|safe }};
   window.COACH_KEYWORD_MAP = {{ keyword_map_json|default:"{}"|safe }};
+  window.COACH_BATCH = { current: "{{ current_batch|default:'' }}", months: {{ batch_months|default:"[]"|safe }} };
 </script>
-{% if show_filters %}<script src="{% static 'dashboard/js/store.js' %}"></script>{% endif %}
+{% if show_filters %}
+<script>
+(function () {
+  var bs = document.getElementById('batchSelect');
+  if (bs) bs.addEventListener('change', function () {
+    var url = new URL(location.href);
+    url.searchParams.set('batch', this.value);
+    location.href = url.pathname + url.search;
+  });
+})();
+</script>
+{% endif %}
+{% if show_filters %}<script src="{% static 'dashboard/js/store.js' %}?v=5"></script>{% endif %}
 <script>
   (function () {
     var body = document.body;

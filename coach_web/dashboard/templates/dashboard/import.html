@@ -1,0 +1,323 @@
+{% extends 'dashboard/base.html' %}
+{% block title %}数据导入 - Coach 商品数据分析系统{% endblock %}
+{% block page_title %}数据导入{% endblock %}
+
+{% block content %}
+<div class="import-grid">
+  <section class="card import-card">
+    <header class="card-hd">
+      <div>
+        <h3>上传月度数据</h3>
+        <p class="card-sub">上传后自动完成字段映射、去重与清洗，确认无误后写入当前批次。</p>
+      </div>
+    </header>
+    <div class="import-body">
+      <form method="post" enctype="multipart/form-data" action="{% url 'import' %}" id="importForm" class="import-form" novalidate>
+        {% csrf_token %}
+        <div class="upload-field">
+          <div class="field-head">
+            <label for="id_file">数据文件</label>
+            <span class="field-req">必填</span>
+          </div>
+          <label class="upload-zone" id="uploadZone" for="id_file" tabindex="0"
+                 aria-label="点击选择，或把数据文件拖到这里" aria-describedby="uploadRules">
+            <input class="visually-hidden" id="id_file" type="file" name="file" accept=".csv,.xlsx,.xls" required>
+            <span class="upload-empty" id="uploadEmpty">
+              <span class="upload-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                     stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 16V4"></path>
+                  <path d="M7 9l5-5 5 5"></path>
+                  <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path>
+                </svg>
+              </span>
+              <strong>点击选择，或把文件拖到这里</strong>
+              <span class="upload-sub">支持 CSV / Excel 文件，单个文件不超过 10MB</span>
+              <span class="upload-formats" aria-hidden="true"><em>CSV</em><em>XLSX</em><em>XLS</em></span>
+            </span>
+            <span class="upload-picked" id="uploadPicked" hidden aria-live="polite">
+              <span class="file-badge" id="fileBadge">CSV</span>
+              <span class="file-info">
+                <strong id="fileName">—</strong>
+                <span id="fileSize">—</span>
+              </span>
+              <span class="file-actions">
+                <button type="button" class="file-mini" id="fileChange">更换</button>
+                <button type="button" class="file-mini file-remove" id="fileRemove">移除</button>
+              </span>
+            </span>
+          </label>
+          <p class="upload-error" id="uploadError" role="alert" hidden></p>
+          <p class="upload-rules" id="uploadRules">
+            表头需包含「商品标题 / 售价 / 销量」，支持常见别名（产品名称、title、price_final、sales_monthly 等）；
+            CSV 支持 UTF-8 / GBK 编码与双行表头。
+          </p>
+        </div>
+
+        <div class="form-row">
+          <div class="form-field">
+            <label for="id_month">批次月份</label>
+            <div class="month-wrap">
+              <input class="form-input" id="id_month" type="text" name="month"
+                     value="{{ default_month }}" placeholder="YYYY-MM" maxlength="7" inputmode="numeric"
+                     pattern="[0-9]{4}-(0[1-9]|1[0-2])" title="格式：YYYY-MM，例如 2026-12" required>
+              <button type="button" class="month-now" id="monthNow" data-month="{{ default_month }}">本月</button>
+            </div>
+            <span class="form-hint">默认当月；同一批次重复上传会覆盖该期数据，不同批次相互保留。</span>
+            <p class="upload-error" id="monthError" role="alert" hidden></p>
+          </div>
+          <div class="form-field">
+            <label for="id_note">备注 <span class="field-optional">选填</span></label>
+            <input class="form-input" id="id_note" type="text" name="note" maxlength="255"
+                   placeholder="例如：12 月大促后复采">
+            <span class="form-hint">用于区分采集口径或版本，便于后续追溯。</span>
+          </div>
+        </div>
+
+        <button class="btn-primary btn-block import-submit" type="submit" id="importSubmit">
+          <span class="submit-label">上传并清洗入库</span>
+          <span class="submit-loading" hidden><span class="spinner" aria-hidden="true"></span>正在上传并清洗…</span>
+        </button>
+      </form>
+
+      {% if result %}
+      <div class="import-result">
+        <div class="result-head">
+          <div class="result-title">
+            <span class="result-check" aria-hidden="true">✓</span>
+            <div>
+              <h4>
+                本次导入完成
+                <span class="tag tag-wine">{{ result.month }}</span>
+                {% if result.overwritten %}<span class="tag tag-gold">覆盖同批次</span>{% else %}<span class="tag tag-green">新增批次</span>{% endif %}
+              </h4>
+              <p class="result-file" title="{{ result.file }}">{{ result.file }} · 最终入库 <b>{{ result.clean }}</b> 条</p>
+            </div>
+          </div>
+          <a class="btn-outline btn-link result-link" href="{% url 'index' %}?batch={{ result.month }}">查看该批次看板 →</a>
+        </div>
+        <div class="import-summary">
+          <div class="is-item"><span class="is-label">原始行数</span><b>{{ result.raw }}</b></div>
+          <div class="is-item"><span class="is-label">空值行数</span><b>{{ result.stats.empty_count }}</b></div>
+          <div class="is-item"><span class="is-label">删除条数</span><b>{{ result.stats.removed_total }}</b></div>
+          <div class="is-item is-accent"><span class="is-label">最终入库</span><b>{{ result.clean }}</b></div>
+        </div>
+        <ul class="import-detail">
+          <li>空标题删除：{{ result.stats.removed_empty_title }} 条</li>
+          <li>非 COACH 删除：{{ result.stats.removed_non_coach }} 条</li>
+          <li>价格异常删除：{{ result.stats.removed_bad_price }} 条</li>
+          <li>重复数据删除：{{ result.stats.removed_duplicate }} 条</li>
+          {% if result.stats.missing_optional %}<li>缺失可选字段（已按规则推断）：{{ result.stats.missing_optional|join:"、" }}</li>{% endif %}
+        </ul>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card">
+    <header class="card-hd">
+      <div>
+        <h3>历史批次</h3>
+        <p class="card-sub">共 {{ batches|length }} 期 · 默认展示最新一期</p>
+      </div>
+      {% if latest_batch %}
+      <div class="card-tools"><span class="tag tag-gold">最新 {{ latest_batch }}</span></div>
+      {% endif %}
+    </header>
+    <div class="tbl-wrap">
+      {% if batches %}
+      <table class="batch-table">
+        <thead>
+          <tr>
+            <th>批次月份</th>
+            <th>文件名</th>
+            <th class="num">原始条数</th>
+            <th class="num">清洗后</th>
+            <th>导入时间</th>
+            <th>备注</th>
+            <th>状态</th>
+            <th>看板</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for b in batches %}
+          <tr>
+            <td class="cell-month">
+              <span class="tag tag-wine">{{ b.month }}</span>
+              {% if b.month == latest_batch %}<span class="tag tag-gold">最新</span>{% endif %}
+            </td>
+            <td class="cell-file" title="{{ b.source_file }}">{{ b.source_file|default:"—" }}</td>
+            <td class="num">{{ b.raw_count }}</td>
+            <td class="num">{{ b.clean_count }}</td>
+            <td>{{ b.imported_at|date:"Y-m-d H:i" }}</td>
+            <td class="cell-note" title="{{ b.note }}">{{ b.note|default:"—" }}</td>
+            <td>{% if b.overwritten %}<span class="tag tag-gold">覆盖</span>{% else %}<span class="tag tag-green">新增</span>{% endif %}</td>
+            <td class="cell-action"><a class="link-wine" href="{% url 'index' %}?batch={{ b.month }}">查看 →</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="import-empty">
+        <span class="empty-ico" aria-hidden="true">⇪</span>
+        <h4>还没有批次数据</h4>
+        <p>上传第一份月度数据后，批次记录会显示在这里。</p>
+      </div>
+      {% endif %}
+    </div>
+    <footer class="card-ft">看板默认展示最新一期，可在筛选条的「批次」下拉中切换历史期进行对比。</footer>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var form = document.getElementById('importForm');
+  var zone = document.getElementById('uploadZone');
+  var input = document.getElementById('id_file');
+  var empty = document.getElementById('uploadEmpty');
+  var picked = document.getElementById('uploadPicked');
+  var badge = document.getElementById('fileBadge');
+  var nameEl = document.getElementById('fileName');
+  var sizeEl = document.getElementById('fileSize');
+  var errorEl = document.getElementById('uploadError');
+  var submit = document.getElementById('importSubmit');
+  var month = document.getElementById('id_month');
+  var monthNow = document.getElementById('monthNow');
+  var monthError = document.getElementById('monthError');
+  var allowed = ['csv', 'xlsx', 'xls'];
+  var maxBytes = 10 * 1024 * 1024;
+
+  function formatSize(bytes) {
+    if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+    if (bytes >= 1024) return Math.round(bytes / 1024) + ' KB';
+    return bytes + ' B';
+  }
+
+  function setError(msg) {
+    errorEl.textContent = msg || '';
+    errorEl.hidden = !msg;
+    zone.classList.toggle('is-error', !!msg);
+  }
+
+  function resetFile() {
+    input.value = '';
+    picked.hidden = true;
+    empty.hidden = false;
+    zone.classList.remove('has-file', 'is-drag');
+    setError('');
+  }
+
+  function showFile(file) {
+    if (!file) { resetFile(); return; }
+    var ext = (file.name.split('.').pop() || '').toLowerCase();
+    if (allowed.indexOf(ext) === -1) {
+      resetFile();
+      setError('仅支持 CSV / XLSX / XLS 文件，请重新选择。');
+      return;
+    }
+    if (file.size > maxBytes) {
+      resetFile();
+      setError('文件超过 10MB，请拆分后再上传。');
+      return;
+    }
+    badge.textContent = ext.toUpperCase();
+    nameEl.textContent = file.name;
+    nameEl.title = file.name;
+    sizeEl.textContent = formatSize(file.size) + ' · ' + ext.toUpperCase();
+    empty.hidden = true;
+    picked.hidden = false;
+    zone.classList.add('has-file');
+    setError('');
+  }
+
+  input.addEventListener('change', function () { showFile(input.files[0]); });
+
+  zone.addEventListener('keydown', function (e) {
+    if (e.target !== zone) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      input.click();
+    }
+  });
+
+  ['dragenter', 'dragover'].forEach(function (type) {
+    zone.addEventListener(type, function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      zone.classList.add('is-drag');
+    });
+  });
+  ['dragleave', 'dragend'].forEach(function (type) {
+    zone.addEventListener(type, function (e) {
+      e.preventDefault();
+      if (!zone.contains(e.relatedTarget)) zone.classList.remove('is-drag');
+    });
+  });
+  zone.addEventListener('drop', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    zone.classList.remove('is-drag');
+    var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!file) return;
+    try {
+      var dt = new DataTransfer();
+      dt.items.add(file);
+      input.files = dt.files;
+    } catch (err) { /* 浏览器不支持时由服务端校验兜底 */ }
+    showFile(file);
+  });
+
+  document.getElementById('fileChange').addEventListener('click', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    input.click();
+  });
+  document.getElementById('fileRemove').addEventListener('click', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    resetFile();
+  });
+
+  function setMonthError(msg) {
+    monthError.textContent = msg || '';
+    monthError.hidden = !msg;
+    month.classList.toggle('is-invalid', !!msg);
+  }
+
+  month.addEventListener('input', function () {
+    var v = this.value.replace(/\D/g, '').slice(0, 6);
+    if (v.length > 4) v = v.slice(0, 4) + '-' + v.slice(4);
+    this.value = v;
+    setMonthError('');
+  });
+  monthNow.addEventListener('click', function () {
+    month.value = this.dataset.month || '';
+    setMonthError('');
+  });
+
+  form.addEventListener('submit', function (e) {
+    if (!input.files.length) {
+      e.preventDefault();
+      setError('请先选择要上传的数据文件。');
+      zone.focus();
+      return;
+    }
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month.value.trim())) {
+      e.preventDefault();
+      setError('');
+      setMonthError('请输入正确的月份格式，例如 2026-12');
+      month.focus();
+      return;
+    }
+    setError('');
+    setMonthError('');
+    submit.disabled = true;
+    submit.setAttribute('aria-busy', 'true');
+    submit.querySelector('.submit-label').hidden = true;
+    submit.querySelector('.submit-loading').hidden = false;
+  });
+})();
+</script>
+{% endblock %}

@@ -153,6 +153,24 @@
   }
 
   /* ---------- 玫瑰图 ---------- */
+  var pieDims = { w: 0, h: 0 };
+  function catPieLayout() {
+    var el = document.getElementById('catPie');
+    var W = (el && el.clientWidth) || 640;
+    var H = (el && el.clientHeight) || 380;
+    /* 玫瑰图 + 图例列作为整体水平居中；预留图例列宽避免扇区与图例重叠 */
+    var legendW = 118, gap = 40, pad = 12;
+    var r = Math.max(48, Math.min((W - legendW - gap - pad * 2) / 2, H / 2 - 26, 170));
+    var groupW = r * 2 + gap + legendW;
+    var startX = Math.max(pad, (W - groupW) / 2);
+    return {
+      w: W, h: H,
+      cx: Math.round(startX + r),
+      cy: Math.round(H / 2),
+      r: Math.round(r),
+      legendRight: Math.round(Math.max(pad, W - startX - groupW))
+    };
+  }
   function renderCatPie() {
     var base = Store.query({ ignore: ['category', 'keyword'] });
     var cntM = Store.groupSum(base, function (p) { return p.category; });
@@ -170,6 +188,9 @@
         selected: Store.filter.category === c
       };
     });
+    var lay = catPieLayout();
+    pieDims.w = lay.w;
+    pieDims.h = lay.h;
     var option = {
       tooltip: {
         trigger: 'item',
@@ -178,29 +199,24 @@
         }
       },
       legend: {
-        orient: 'vertical', right: 0, top: 'middle', type: 'scroll',
-        itemWidth: 10, itemHeight: 10,
-        textStyle: { color: P.muted, fontSize: 11 },
-        pageIconColor: P.wine, pageIconInactiveColor: P.line
+        orient: 'vertical', right: lay.legendRight, top: 'middle', type: 'plain',
+        icon: 'circle', itemWidth: 10, itemHeight: 10, itemGap: 10,
+        textStyle: { color: P.text, fontSize: 12 },
+        formatter: function (name) { return name + '  ' + (cntM[name] || 0) + ' 款'; }
       },
       title: {
         text: total + ' 款', subtext: '商品总数',
-        left: '35%', top: '43%', textAlign: 'center',
+        left: lay.cx, top: lay.cy - 25, textAlign: 'center', itemGap: 4,
         textStyle: { fontSize: 16, fontWeight: 700, color: P.ink },
         subtextStyle: { fontSize: 11, color: P.muted }
       },
       series: [{
         name: '品类款数', type: 'pie', roseType: 'radius',
-        radius: ['18%', '72%'], center: ['36%', '52%'],
-        selectedMode: 'single', selectedOffset: 8,
+        radius: [Math.round(lay.r * 0.36), lay.r], center: [lay.cx, lay.cy],
+        selectedMode: 'single', selectedOffset: 6,
         itemStyle: { borderRadius: 5, borderColor: P.white, borderWidth: 2 },
-        label: {
-          fontSize: 10, color: P.text,
-          formatter: function (p) {
-            return (p.percent >= 2.5 || Store.filter.category === p.name) ? (p.name + '\n' + p.percent + '%') : '';
-          }
-        },
-        labelLine: { length: 6, length2: 4 },
+        label: { show: false },
+        labelLine: { show: false },
         data: data
       }]
     };
@@ -449,6 +465,13 @@
     apply();
     var btn = document.getElementById('emptyReset');
     if (btn) btn.addEventListener('click', function () { Store.reset(); });
+    window.addEventListener('resize', Chart.debounce(function () {
+      var el = document.getElementById('catPie');
+      if (!el || !el.clientWidth) return;
+      if (el.clientWidth === pieDims.w && el.clientHeight === pieDims.h) return;
+      if (Store.filtered().length === 0) return;
+      renderCatPie();
+    }, 200));
   });
 })();
 </script>

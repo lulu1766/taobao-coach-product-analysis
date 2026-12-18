@@ -10,8 +10,17 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.environ.get('SECRET_KEY', 'coach-analysis-django-lstm-echarts-demo-secret-key')
 DEBUG = os.environ.get('DEBUG', 'False') == 'True'
-ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', '127.0.0.1,localhost').split(',')
-CSRF_TRUSTED_ORIGINS = [f'https://{h}' for h in ALLOWED_HOSTS if h not in ('127.0.0.1', 'localhost')]
+
+ALLOWED_HOSTS = [h.strip() for h in os.environ.get('ALLOWED_HOSTS', '127.0.0.1,localhost').split(',') if h.strip()]
+# Railway 会自动注入公网域名，避免忘记配置 ALLOWED_HOSTS 导致 400
+_railway_host = (os.environ.get('RAILWAY_PUBLIC_DOMAIN') or '').strip()
+if _railway_host and _railway_host not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(_railway_host)
+CSRF_TRUSTED_ORIGINS = [
+    f'https://{h}' for h in ALLOWED_HOSTS if h not in ('127.0.0.1', 'localhost')
+]
+# Railway / Render 等平台在反向代理后终止 TLS，需信任代理转发的协议头，否则登录等 POST 会被 CSRF 拦截
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 
 INSTALLED_APPS = [
@@ -36,6 +45,11 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'config.urls'
+
+# 认证跳转：未登录访问受保护页面跳登录页；登录后回首页；登出回登录页
+LOGIN_URL = 'login'
+LOGIN_REDIRECT_URL = 'index'
+LOGOUT_REDIRECT_URL = 'login'
 
 TEMPLATES = [
     {
@@ -71,7 +85,8 @@ else:
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
-            'NAME': BASE_DIR / 'db.sqlite3',
+            # 云平台可挂载 Volume 后通过 DB_PATH 指向持久化文件
+            'NAME': os.environ.get('DB_PATH') or (BASE_DIR / 'db.sqlite3'),
         }
     }
 

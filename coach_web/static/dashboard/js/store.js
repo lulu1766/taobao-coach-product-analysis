@@ -44,7 +44,8 @@
     return ALL.filter(function (p) {
       for (var i = 0; i < FILTER_KEYS.length; i++) {
         var k = FILTER_KEYS[i];
-        if (!ig.has(k) && filter[k] && p[k] !== filter[k]) return false;
+        var field = k === 'band' ? 'price_band' : k;
+        if (!ig.has(k) && filter[k] && p[field] !== filter[k]) return false;
       }
       if (!ig.has('priceRange') && filter.priceRange) {
         if (p.price < filter.priceRange[0] || p.price > filter.priceRange[1]) return false;

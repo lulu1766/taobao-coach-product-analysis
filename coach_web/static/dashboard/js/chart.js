@@ -133,8 +133,14 @@
       }
     });
     if (overrides.legend && typeof overrides.legend === 'object') {
-      out.legend = Object.assign({}, base.legend, overrides.legend);
-      if (!('show' in overrides.legend)) out.legend.show = true;
+      var lg = Object.assign({}, base.legend, overrides.legend);
+      /* 覆盖层指定了对侧定位时，移除默认 left/top 避免定位冲突 */
+      if ('right' in overrides.legend && !('left' in overrides.legend)) delete lg.left;
+      if ('left' in overrides.legend && !('right' in overrides.legend)) delete lg.right;
+      if ('bottom' in overrides.legend && !('top' in overrides.legend)) delete lg.top;
+      if ('top' in overrides.legend && !('bottom' in overrides.legend)) delete lg.bottom;
+      if (!('show' in overrides.legend)) lg.show = true;
+      out.legend = lg;
     } else if (overrides.legend === undefined) {
       out.legend = Object.assign({}, base.legend);
     }

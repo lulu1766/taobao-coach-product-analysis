@@ -70,6 +70,10 @@ bash run.sh        # 自动建虚拟环境、装依赖、初始化并启动
 
 启动后访问 http://127.0.0.1:8000/
 
+> 账号说明：系统不开放公开注册，首次使用需在 `coach_web` 目录创建管理员账号：
+> `python manage.py createsuperuser`（按提示输入用户名和密码），再用该账号登录看板与数据导入页。
+> 登录后可在右上角账号菜单进入个人中心、修改密码或退出登录；管理员也可在 `/admin/` 继续创建其他账号。
+
 手动方式（效果相同）：
 
 ```bash
@@ -99,4 +103,24 @@ python manage.py runserver
 > 说明：LSTM 预测依赖月度历史序列。原始公开数据为单次采集的截面快照，
 > 月度序列由真实累计销量结合电商季节因子构造用于模型验证，详见 `数据分析口径说明.md`。
 > `dashboard/ml_models/lstm_sales.keras` 为已训练好的模型文件。
+
+## 在线部署（Railway）
+
+在线地址：https://taobao-coach-product-analysis-production.up.railway.app/
+
+- **Root Directory**：`coach_web`
+- **启动命令**：见 `coach_web/Procfile`（自动执行 `migrate` 后由 gunicorn 启动）
+- **环境变量**：
+
+| 变量 | 说明 |
+|---|---|
+| `SECRET_KEY` | 随机长字符串，生产环境务必设置 |
+| `ALLOWED_HOSTS` | 自定义域名时填写；仅用 Railway 域名可留空（自动读取 `RAILWAY_PUBLIC_DOMAIN`） |
+| `DJANGO_SUPERUSER_USERNAME` / `DJANGO_SUPERUSER_PASSWORD` / `DJANGO_SUPERUSER_EMAIL` | 首次启动且库中无账号时自动创建的管理员；默认 `lx` / `123456`，登录后请立即在「个人中心 → 修改密码」中更换 |
+| `DB_PATH` | 可选，SQLite 文件路径；挂载 Volume 时指向持久化目录（如 `/data/db.sqlite3`） |
+
+启动时会做一次幂等自检：执行数据库迁移、空库时导入 fixture、无账号时创建管理员，已存在的数据不会被覆盖。
+
+> SQLite 默认位于容器内，未挂载 Volume 时每次重新部署会回到 fixture 的初始数据（352 条 / 2026-09 批次）；
+> 需要保留线上导入的批次，请挂载 Volume 并设置 `DB_PATH`，或按「方式二」切换 MySQL。
 

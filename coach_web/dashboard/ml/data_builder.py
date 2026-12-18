@@ -120,12 +120,21 @@ def build_monthly_series(df):
 
 def import_to_db():
     """一键导入商品 + 月度序列（调用前需 Django 环境就绪）"""
-    from dashboard.models import Product, MonthlySales
+    from dashboard.models import Batch, Product, MonthlySales
 
     df = load_products()
     Product.objects.all().delete()
+    Batch.objects.all().delete()
     MonthlySales.objects.all().delete()
 
+    batch_month = END_MONTH.strftime('%Y-%m')
+    Batch.objects.create(
+        month=batch_month,
+        source_file=CSV_PATH.name,
+        raw_count=len(df),
+        clean_count=len(df),
+        note='历史初始化数据（一键初始化命令导入）',
+    )
     products = [
         Product(
             pid=row['产品id'], name=row['产品名称'], price=int(row['售价']),
@@ -134,6 +143,7 @@ def import_to_db():
             location=row['发货地'], channel=row['渠道'],
             platform=row['平台'],
             crawl_date=row['时间'].date() if pd.notna(row['时间']) else dt.date(2026, 9, 22),
+            batch_month=batch_month,
         )
         for _, row in df.iterrows()
     ]

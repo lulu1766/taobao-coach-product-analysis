@@ -1,0 +1,46 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>登录 - Coach 商品数据分析系统</title>
+  <link rel="stylesheet" href="{% static 'dashboard/css/dashboard.css' %}?v=7">
+</head>
+<body class="auth-body">
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <span class="logo-mark">C</span>
+      <div class="logo-text">
+        <strong>COACH</strong>
+        <small>商品数据分析系统</small>
+      </div>
+    </div>
+    <h2>账号登录</h2>
+    <p class="auth-sub">登录后查看数据看板、导入月度数据</p>
+
+    {% if messages %}
+    <div class="messages" role="alert">
+      {% for m in messages %}<div class="message {{ m.tags }}">{{ m }}</div>{% endfor %}
+    </div>
+    {% endif %}
+
+    <form method="post" action="{% url 'login' %}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <div class="form-field">
+        <label for="id_username">账号</label>
+        <input class="form-input" id="id_username" name="username" type="text" autocomplete="username" placeholder="请输入账号" required autofocus>
+      </div>
+      <div class="form-field">
+        <label for="id_password">密码</label>
+        <input class="form-input" id="id_password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required>
+      </div>
+      <button class="btn-primary btn-block" type="submit">登录</button>
+    </form>
+    <p class="auth-foot">账号由管理员统一分配，如需开通或重置请联系管理员。</p>
+  </div>
+</div>
+</body>
+</html>

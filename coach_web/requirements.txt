@@ -1,5 +1,10 @@
-# 运行可视化系统所需的最小依赖（无需 MySQL / TensorFlow，数据由 fixture 提供）
+# 在线可视化系统运行所需的最小依赖（数据分析/训练依赖见 requirements-full.txt）
 Django>=4.2,<6.0
 jieba>=0.42.1
 gunicorn>=21.2
 whitenoise>=6.6
+
+# 数据导入与清洗（dashboard/cleaning.py）
+pandas>=2.0
+openpyxl>=3.1
+xlrd>=2.0

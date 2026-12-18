@@ -7162,5 +7162,17 @@
   "epochs": 150,
   "updated_at": "2026-10-11T13:30:32.391"
  }
+},
+{
+ "model": "dashboard.batch",
+ "pk": 1,
+ "fields": {
+  "month": "2026-09",
+  "source_file": "coach_products_clean_with_category.csv",
+  "raw_count": 352,
+  "clean_count": 352,
+  "note": "历史初始化数据（2026-09）",
+  "imported_at": "2026-09-22T10:00:00"
+ }
 }
 ]

@@ -1,10 +1,31 @@
 from django.db import models
 
 
-class Product(models.Model):
-    """Coach 淘宝商品快照（采集于 2026-09-22）"""
+class Batch(models.Model):
+    """月度数据批次：每次上传一份原始表对应一个批次（YYYY-MM）"""
 
-    pid = models.CharField('产品ID', max_length=20, unique=True)
+    month = models.CharField('批次月份', max_length=7, unique=True)
+    source_file = models.CharField('原始文件名', max_length=255, blank=True)
+    raw_count = models.IntegerField('原始条数', default=0)
+    clean_count = models.IntegerField('清洗后条数', default=0)
+    overwritten = models.BooleanField('覆盖导入', default=False)
+    note = models.CharField('备注', max_length=255, blank=True)
+    imported_at = models.DateTimeField('导入时间', auto_now_add=True)
+
+    class Meta:
+        db_table = 'batch'
+        verbose_name = '数据批次'
+        verbose_name_plural = verbose_name
+        ordering = ['-month']
+
+    def __str__(self):
+        return self.month
+
+
+class Product(models.Model):
+    """Coach 商品快照（按批次留存，同一商品不同月份各一条记录）"""
+
+    pid = models.CharField('产品ID', max_length=20)
     name = models.CharField('商品标题', max_length=300)
     price = models.IntegerField('售价(元)')
     sales = models.IntegerField('销量(件)')
@@ -15,12 +36,14 @@ class Product(models.Model):
     channel = models.CharField('销售渠道', max_length=30)
     platform = models.CharField('平台', max_length=20, default='淘宝')
     crawl_date = models.DateField('采集日期')
+    batch_month = models.CharField('批次月份', max_length=7, default='2026-09')
 
     class Meta:
         db_table = 'product'
         verbose_name = '商品'
         verbose_name_plural = verbose_name
         ordering = ['-sales']
+        unique_together = ('pid', 'batch_month')
 
     def __str__(self):
         return f'{self.pid} {self.name[:20]}'

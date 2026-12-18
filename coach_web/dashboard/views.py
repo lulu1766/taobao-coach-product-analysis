@@ -1,24 +1,28 @@
 # -*- coding: utf-8 -*-
-"""视图层：从数据库取数 -> 组装 JSON 数据契约 -> 渲染 ECharts 页面
-
-前端升级后：
-- 分析页（总览/价格/品类/渠道/词云）统一注入商品明细 COACH_PRODUCTS，
-  由 static/dashboard/js/store.js 在前端做筛选与聚合，保证单一数据口径；
-- 词云页额外注入关键词统计与 关键词 -> 商品ID 映射；
-- 预测页继续注入月度序列与模型指标，并补充置信区间（按回测 MAPE 近似估算）。
-"""
+"""视图层：账号认证 + 数据导入 + 看板取数 -> 组装 JSON -> 渲染 ECharts 页面"""
 import json
 import re
 from collections import Counter, defaultdict
+from datetime import date
 
 import jieba
-from django.db.models import Avg, Count, Sum
-from django.shortcuts import render
+from django.contrib import messages
+from django.contrib.auth import authenticate, get_user_model, login, logout, update_session_auth_hash
+from django.contrib.auth.decorators import login_required
+from django.db import transaction
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
 
-from .models import Product, MonthlySales, SalesForecast, ModelMetric
+from .cleaning import CleaningError, clean_dataframe, read_upload_table
+from .models import Batch, ModelMetric, MonthlySales, Product, SalesForecast
+
+User = get_user_model()
 
 BAND_ORDER = ['0-500', '500-1000', '1000-2000', '2000-3000', '3000+']
 TARGETS = ['整体', '包袋', '香水', '其他配饰']
+MONTH_RE = re.compile(r'^\d{4}-(0[1-9]|1[0-2])$')
 
 CHANNEL_ROLES = {
     '官方奥莱': '爆款主阵地，以少胜多',
@@ -36,7 +40,6 @@ def _j(v):
 
 
 def _quantile(sorted_vals, q):
-    """线性插值分位数（sorted_vals 需已升序）"""
     if not sorted_vals:
         return 0
     pos = (len(sorted_vals) - 1) * q
@@ -45,8 +48,179 @@ def _quantile(sorted_vals, q):
     return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * (pos - lo)
 
 
+# ------------------------------ 批次 ------------------------------
+def _batch_months():
+    """全部批次月份（新到旧）；Batch 表为空时回退商品表已有月份。"""
+    rows = list(Batch.objects.values_list('month', flat=True).order_by('-month'))
+    if not rows:
+        rows = list(Product.objects.values_list('batch_month', flat=True)
+                    .distinct().order_by('-batch_month'))
+    return rows
+
+
+def _resolve_batch(request):
+    """解析请求指定的批次；非法或缺失时回退最新一期。"""
+    months = _batch_months()
+    req = request.GET.get('batch') or request.POST.get('batch')
+    current = req if req in months else (months[0] if months else '')
+    return current, months
+
+
+# ------------------------------ 认证 ------------------------------
+def _safe_next(request, next_url):
+    """仅允许站内 next 跳转，防止开放重定向。"""
+    if next_url and url_has_allowed_host_and_scheme(
+            next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        return next_url
+    return reverse('index')
+
+
+def login_view(request):
+    next_url = request.POST.get('next') or request.GET.get('next') or ''
+    if request.user.is_authenticated:
+        return redirect(_safe_next(request, next_url))
+    if request.method == 'POST':
+        username = request.POST.get('username', '').strip()
+        password = request.POST.get('password', '')
+        if not username or not password:
+            messages.error(request, '请输入用户名和密码')
+        elif not User.objects.filter(username=username).exists():
+            messages.error(request, '账号不存在，请检查用户名是否正确')
+        else:
+            user = authenticate(request, username=username, password=password)
+            if user is None:
+                messages.error(request, '密码错误，请重新输入')
+            else:
+                login(request, user)
+                return redirect(_safe_next(request, next_url))
+    return render(request, 'dashboard/login.html', {'active': 'login', 'next': next_url})
+
+
+@require_POST
+def logout_view(request):
+    logout(request)
+    return redirect('login')
+
+
+@login_required
+def profile_view(request):
+    user = request.user
+    if user.is_superuser:
+        role = '超级管理员'
+    elif user.is_staff:
+        role = '管理员'
+    else:
+        role = '普通用户'
+    return render(request, 'dashboard/profile.html', {
+        'active': 'profile',
+        'profile_user': user,
+        'display_name': user.first_name or user.username,
+        'role': role,
+    })
+
+
+@login_required
+def password_change_view(request):
+    user = request.user
+    if request.method == 'POST':
+        old = request.POST.get('old_password', '')
+        new = request.POST.get('new_password', '')
+        confirm = request.POST.get('confirm', '')
+        if not user.check_password(old):
+            messages.error(request, '原密码不正确')
+        elif len(new) < 6:
+            messages.error(request, '新密码至少 6 位')
+        elif new != confirm:
+            messages.error(request, '两次输入的新密码不一致')
+        elif new == old:
+            messages.error(request, '新密码不能与原密码相同')
+        else:
+            user.set_password(new)
+            user.save()
+            update_session_auth_hash(request, user)
+            messages.success(request, '密码修改成功')
+            return redirect('profile')
+    return render(request, 'dashboard/password_change.html', {
+        'active': 'profile',
+        'profile_user': user,
+    })
+
+
+# ------------------------------ 数据导入 ------------------------------
+def _save_batch(df, raw_count, month, source_file, note=''):
+    """覆盖同批次：事务内先删旧批次与旧商品，再写入新数据。返回 (batch, count, overwritten)。"""
+    with transaction.atomic():
+        overwritten = (Batch.objects.filter(month=month).exists()
+                       or Product.objects.filter(batch_month=month).exists())
+        Batch.objects.filter(month=month).delete()
+        Product.objects.filter(batch_month=month).delete()
+        batch = Batch.objects.create(
+            month=month, source_file=(source_file or '')[:255], raw_count=raw_count,
+            clean_count=len(df), overwritten=overwritten, note=(note or '')[:255])
+        products = [
+            Product(
+                pid=str(r['pid']), name=str(r['name'])[:300], price=int(r['price']),
+                sales=int(r['sales']), price_band=str(r['price_band']),
+                category=str(r['category']), sub_category=str(r['sub_category']),
+                location=str(r['location'])[:30], channel=str(r['channel']),
+                platform=str(r['platform'])[:20], crawl_date=r['crawl_date'],
+                batch_month=month,
+            )
+            for _, r in df.iterrows()
+        ]
+        Product.objects.bulk_create(products, batch_size=100)
+    return batch, len(products), overwritten
+
+
+@login_required
+def import_view(request):
+    months = _batch_months()
+    default_month = date.today().strftime('%Y-%m')
+    result = None
+    if request.method == 'POST':
+        month = (request.POST.get('month') or '').strip() or default_month
+        note = (request.POST.get('note') or '').strip()
+        file = request.FILES.get('file')
+        if not MONTH_RE.match(month):
+            messages.error(request, '批次月份格式应为 YYYY-MM（如 2026-12）')
+        elif not file:
+            messages.error(request, '请选择要上传的数据表（.csv / .xlsx / .xls）')
+        else:
+            try:
+                raw_df = read_upload_table(file)
+                clean_df, stats = clean_dataframe(raw_df)
+                if len(clean_df) == 0:
+                    messages.error(request, '清洗后无有效数据行，未入库（请检查表头与内容）')
+                else:
+                    batch, cnt, overwritten = _save_batch(
+                        clean_df, stats['raw_count'], month, file.name, note)
+                    months = _batch_months()
+                    result = {
+                        'month': month, 'file': file.name, 'raw': stats['raw_count'],
+                        'clean': cnt, 'stats': stats, 'overwritten': overwritten,
+                        'batch_id': batch.pk,
+                    }
+                    if overwritten:
+                        messages.success(request, f'批次 {month} 已覆盖更新：{cnt} 条已入库')
+                    else:
+                        messages.success(request, f'导入成功：{cnt} 条已入库（批次 {month}）')
+            except CleaningError as e:
+                messages.error(request, str(e))
+            except Exception as e:  # noqa: BLE001
+                messages.error(request, f'文件解析或清洗失败：{type(e).__name__}: {e}')
+
+    batches = Batch.objects.all()
+    return render(request, 'dashboard/import.html', {
+        'active': 'import',
+        'batches': batches,
+        'result': result,
+        'default_month': default_month,
+        'latest_batch': months[0] if months else '',
+    })
+
+
+# ------------------------------ 看板公共上下文 ------------------------------
 def _kpi(products):
-    """基于商品明细计算核心 KPI（与服务端初始渲染、前端 store.js 保持同一公式）"""
     n = len(products)
     if n == 0:
         return {
@@ -83,9 +257,9 @@ def _kpi(products):
     }
 
 
-def _analysis_ctx(extra=None):
-    """分析页公共上下文：商品明细（前端筛选/聚合的单一数据源）+ 筛选选项 + 元信息"""
-    qs = list(Product.objects.all().order_by('-sales', 'pid'))
+def _analysis_ctx(request, extra=None):
+    current_batch, months = _resolve_batch(request)
+    qs = list(Product.objects.filter(batch_month=current_batch).order_by('-sales', 'pid'))
     products = [{
         'pid': p.pid, 'name': p.name, 'price': p.price, 'sales': p.sales,
         'price_band': p.price_band, 'category': p.category,
@@ -111,6 +285,8 @@ def _analysis_ctx(extra=None):
         'meta_json': _j({'updated': updated_str, 'total': len(products)}),
         'meta': {'updated': updated_str, 'total': len(products)},
         'kpi': _kpi(products),
+        'batch_months': months,
+        'current_batch': current_batch,
     }
     if extra:
         ctx.update(extra)
@@ -118,8 +294,9 @@ def _analysis_ctx(extra=None):
 
 
 # ------------------------------ 数据总览 ------------------------------
+@login_required
 def index(request):
-    ctx = _analysis_ctx({'active': 'index'})
+    ctx = _analysis_ctx(request, {'active': 'index'})
     rows = list(MonthlySales.objects.filter(target='整体').order_by('month'))
     trend = [{'month': r.month.strftime('%Y-%m'), 'sales': round(r.sales)}
              for r in rows[-12:]]
@@ -128,20 +305,23 @@ def index(request):
 
 
 # ------------------------------ 价格分析 ------------------------------
+@login_required
 def price(request):
-    ctx = _analysis_ctx({'active': 'price'})
+    ctx = _analysis_ctx(request, {'active': 'price'})
     return render(request, 'dashboard/price.html', ctx)
 
 
 # ------------------------------ 品类分析 ------------------------------
+@login_required
 def category(request):
-    ctx = _analysis_ctx({'active': 'category'})
+    ctx = _analysis_ctx(request, {'active': 'category'})
     return render(request, 'dashboard/category.html', ctx)
 
 
 # ------------------------------ 渠道分析 ------------------------------
+@login_required
 def channel(request):
-    ctx = _analysis_ctx({'active': 'channel', 'roles_json': _j(CHANNEL_ROLES)})
+    ctx = _analysis_ctx(request, {'active': 'channel', 'roles_json': _j(CHANNEL_ROLES)})
     return render(request, 'dashboard/channel.html', ctx)
 
 
@@ -153,7 +333,6 @@ STOP_WORDS = {
     '链接', '商品', 'https', 'http', 'com', '详情', '图片', '品牌',
 }
 
-# 关键词分组（用于词云固定着色与分组图例）
 BAG_WORDS = {
     '单肩', '单肩包', '斜挎', '斜挎包', '手提', '手提包', '托特', '托特包',
     '腋下', '腋下包', '波士顿', '波士顿包', '流浪', '流浪包', '水桶', '水桶包',
@@ -177,9 +356,11 @@ def _keyword_group(word):
     return '其他'
 
 
+@login_required
 def wordcloud(request):
-    ctx = _analysis_ctx({'active': 'wordcloud'})
-    products = list(Product.objects.values('pid', 'name', 'sales'))
+    ctx = _analysis_ctx(request, {'active': 'wordcloud'})
+    current_batch = ctx['current_batch']
+    products = list(Product.objects.filter(batch_month=current_batch).values('pid', 'name', 'sales'))
     freq = Counter()
     hits = defaultdict(list)
     sales_sum = Counter()
@@ -223,6 +404,7 @@ def wordcloud(request):
 
 
 # ------------------------------ LSTM 销量预测 ------------------------------
+@login_required
 def forecast(request):
     metrics = {m.target: m for m in ModelMetric.objects.all()}
     payload = {}
@@ -230,7 +412,6 @@ def forecast(request):
         hist = list(MonthlySales.objects.filter(target=t).order_by('month'))
         pred = list(SalesForecast.objects.filter(target=t).order_by('month'))
         m = metrics.get(t)
-        # 置信区间：按回测 MAPE 近似估算（约 80% 置信水平），图注中明确口径
         factor = round(1.28 * float(m.mape) / 100, 4) if m else 0.0
         pred_sales = [round(p.predicted_sales) for p in pred]
         payload[t] = {
@@ -240,7 +421,6 @@ def forecast(request):
             'pred_sales': pred_sales,
             'pred_lower': [max(0, round(v * (1 - factor))) for v in pred_sales],
             'pred_upper': [round(v * (1 + factor)) for v in pred_sales],
-            # 逐月回测残差尚未落库；有数据后按 [{month, actual, pred}] 注入即可显示迷你折线
             'backtest': None,
         }
 
